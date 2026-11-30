@@ -1,0 +1,14 @@
+# Store actual key only in root-restricted nginx configuration, not Git.
+proxy_set_header X-SoilVision-Proxy-Key REPLACE_WITH_64_HEX_KEY;
+proxy_set_header Authorization "";
+proxy_set_header Host $host;
+proxy_set_header X-Forwarded-For "";
+proxy_set_header X-Forwarded-Proto https;
+proxy_http_version 1.1;
+proxy_set_header Connection "";
+# Stream uploads to the bounded backend; do not buffer bodies to nginx temp files.
+proxy_request_buffering off;
+proxy_buffering off;
+proxy_connect_timeout 5s;
+proxy_send_timeout 30s;
+proxy_read_timeout 60s;
