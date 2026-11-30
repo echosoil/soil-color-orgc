@@ -1,0 +1,39 @@
+# Restricted pilot: immutable, previously reviewed local image tag or digest.
+services:
+  soil-colour:
+    image: ${SOILVISION_IMAGE:?Set reviewed image tag or digest}
+    pull_policy: never
+    restart: unless-stopped
+    ports:
+      - "${SOILVISION_BIND_IP:-127.0.0.1}:${SOIL_COLOUR_PORT:-8086}:8080"
+    environment:
+      SOIL_COLOUR_REFERENCE: /reference/munsell.csv
+      SOILVISION_MODE: pilot
+      SOILVISION_PROXY_KEY_FILE: /run/soilvision/proxy-key
+    volumes:
+      - type: bind
+        source: ${SOIL_COLOUR_REFERENCE:?Set approved reference path}
+        target: /reference/munsell.csv
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${SOILVISION_PROXY_KEY_PATH:?Set absolute key file path}
+        target: /run/soilvision/proxy-key
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    cpus: 2.0
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+    command: ["python", "-m", "uvicorn", "soil_color_orgc.service_api:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "1", "--limit-concurrency", "16", "--no-access-log", "--no-proxy-headers", "--no-server-header"]

@@ -15,6 +15,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from .service_preview import preview_payload, colour_swatches, gray_preview_payload
 
 from .analysis import Reference, analyze_image
+from .service_ops import PilotSettings, OperationsMiddleware, OpsCounters
 from .service_image import (
     MEDIA_FORMATS, MAX_BYTES, MAX_DIMENSION, MAX_PIXELS, ImageRejected, decode_image,
 )
@@ -74,7 +75,7 @@ def analyze_payload(body, media, reference, roi, gray, gray_roi=None):
     return result
 
 
-def create_app(reference_path=None):
+def create_app(reference_path=None, pilot_settings=None):
     @asynccontextmanager
     async def lifespan(app):
         configured = reference_path or os.environ.get("SOIL_COLOUR_REFERENCE")
@@ -82,19 +83,22 @@ def create_app(reference_path=None):
             raise RuntimeError("Set SOIL_COLOUR_REFERENCE to an approved local reference CSV")
         app.state.reference = Reference.from_csv(Path(configured))
         app.state.slots = BoundedSemaphore(MAX_ACTIVE_REQUESTS)
+        app.state.pilot = pilot_settings if pilot_settings is not None else PilotSettings.from_env()
+        app.state.ops = OpsCounters()
         cv2.setNumThreads(1)
         yield
 
     app = FastAPI(
         title="ECHO Soil Colour Analysis",
-        version="0.3.1",
+        version="0.4.0",
         description=(
-            "Local-preview API for exploratory soil colour characterization. "
-            "No validated carbon prediction, authentication or public deployment approval."
+            "Exploratory soil colour characterization. "
+            "No validated carbon prediction. Restricted pilot requires an authorized proxy."
         ),
         lifespan=lifespan,
     )
 
+    app.add_middleware(OperationsMiddleware)
     web_dir = Path(__file__).with_name("web")
     page_headers = {
         "Content-Security-Policy": (
@@ -124,12 +128,17 @@ def create_app(reference_path=None):
     def health(request: Request):
         return {"status": "ok", "reference_sha256": request.app.state.reference.sha256}
 
+    @app.get("/ops/metrics", include_in_schema=False)
+    def ops_metrics(request: Request):
+        return request.app.state.ops.snapshot()
+
     @app.get("/api/v1/models")
     def models(request: Request):
         return {
             "method": "soil-colour-v2-preview",
             "reference_sha256": request.app.state.reference.sha256,
             "carbon_prediction": "disabled",
+            "service_mode": request.app.state.pilot.mode,
             "limits": {
                 "max_upload_bytes": MAX_BYTES, "max_pixels": MAX_PIXELS,
                 "max_dimension": MAX_DIMENSION, "media_types": list(MEDIA_FORMATS),
