@@ -74,10 +74,12 @@ class OperationsMiddleware:
         started = monotonic()
         path = scope["path"]
         status = 500
+        response_started = False
 
         async def capture(message):
-            nonlocal status
+            nonlocal status, response_started
             if message["type"] == "http.response.start":
+                response_started = True
                 status = message["status"]
                 headers = [(k,v) for k,v in message.get("headers", [])
                            if k.lower() not in {b"cache-control", b"x-content-type-options",
@@ -106,7 +108,7 @@ class OperationsMiddleware:
         except Exception:
             # Avoid reflecting exception details or input metadata in response/logs.
             # If streaming already began, do not send a second start.
-            if status == 500:
+            if not response_started:
                 response = JSONResponse({"detail": "internal_service_error"}, status_code=500)
                 return await response(scope, receive, capture)
             raise
