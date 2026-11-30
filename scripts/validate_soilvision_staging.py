@@ -79,6 +79,7 @@ def browser_check(base,password,body):
             expect(page.locator("#preview")).to_be_visible()
             expect(page.locator("#analyze")).to_be_enabled()
             # Draw a soil ROI with pointer interaction; assert inputs change.
+            page.locator("#stage").scroll_into_view_if_needed()
             box=page.locator("#stage").bounding_box()
             page.mouse.move(box["x"]+box["width"]*.35,box["y"]+box["height"]*.45)
             page.mouse.down()
@@ -185,7 +186,17 @@ def main():
             def post(path,payload=body,media="image/png",**kwargs):
                 return client.post(base+path,auth=auth,content=payload,headers={"Content-Type":media},**kwargs)
             def tls_health():
-                r=expect_status(get("/health"),200)
+                r=None
+                for _ in range(12):
+                    try:
+                        r=get("/health")
+                        if r.status_code not in (502,503):
+                            break
+                    except httpx.TransportError:
+                        pass
+                    time.sleep(1)
+                assert r is not None
+                expect_status(r,200)
                 assert r.json()["status"]=="ok"
                 report["reference_sha256"]=r.json()["reference_sha256"]
                 assert len(report["reference_sha256"])==64
