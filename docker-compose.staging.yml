@@ -1,0 +1,63 @@
+# Disposable localhost-only staging stack. Never substitute public binds.
+services:
+  soil-colour:
+    image: ${SOILVISION_IMAGE:?Build and select the staging application image}
+    pull_policy: never
+    environment:
+      SOIL_COLOUR_REFERENCE: /reference/munsell.csv
+      SOILVISION_MODE: pilot
+      SOILVISION_PROXY_KEY_FILE: /run/soilvision/proxy-key
+    volumes:
+      - type: bind
+        source: ${SOIL_COLOUR_REFERENCE:?Set an authorized or synthetic reference path}
+        target: /reference/munsell.csv
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${SOILVISION_STAGING_DIR:?Initialize staging state}/proxy-key
+        target: /run/soilvision/proxy-key
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [backend]
+    read_only: true
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    cpus: 2.0
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "2"}
+    command: ["python", "-m", "uvicorn", "soil_color_orgc.service_api:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "1", "--limit-concurrency", "16", "--no-access-log", "--no-proxy-headers", "--no-server-header"]
+  nginx:
+    image: ${SOILVISION_STAGING_NGINX_IMAGE:-nginx:stable}
+    depends_on:
+      soil-colour:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${SOILVISION_STAGING_PORT:-8443}:8443"
+    networks: [edge, backend]
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    command: []
+    volumes:
+      - ./deploy/nginx/staging.conf:/etc/nginx/nginx.conf:ro
+      - ${SOILVISION_STAGING_DIR:?Initialize staging state}/proxy.inc:/etc/nginx/soilvision-proxy.inc:ro
+      - ${SOILVISION_STAGING_DIR:?Initialize staging state}/htpasswd:/etc/nginx/soilvision.htpasswd:ro
+      - ${SOILVISION_STAGING_DIR:?Initialize staging state}/server.crt:/etc/nginx/soilvision.crt:ro
+      - ${SOILVISION_STAGING_DIR:?Initialize staging state}/server.key:/etc/nginx/soilvision.key:ro
+    read_only: true
+    tmpfs: ["/var/cache/nginx:size=32m,mode=1777", "/var/run:size=4m,mode=1777"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "2"}
+networks:
+  edge: {}
+  backend:
+    internal: true
