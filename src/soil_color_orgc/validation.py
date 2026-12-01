@@ -71,6 +71,14 @@ def extract_pairs(rows, reference):
              ".png": "image/png", ".webp": "image/webp"}
     for row in rows:
         record = {k: row[k] for k in ("sample_id", "group_id", "orgC_lab", "soil_roi", "gray_roi")}
+        source = row.get("image_source", "with_gray")
+        if source not in {"with_gray", "without_gray"}:
+            raise ValueError("Unknown image source")
+        if source == "without_gray" and row["gray_roi"] is not None:
+            raise ValueError("Legacy image cannot request a gray ROI")
+        for key in ("image_source", "historical_test"):
+            if key in row:
+                record[key] = row[key]
         record["included"] = False
         records.append(record)
         try:
@@ -86,8 +94,17 @@ def extract_pairs(rows, reference):
             seen_hashes.add(digest)
             im, decoding = decode_image(payload, media.get(row["image_path"].suffix.lower(), ""))
             raw = analyze_image(im, reference, roi=row["soil_roi"])
+            record.update({"raw": raw, "corrected": None, "decoding": decoding})
+            if source == "without_gray":
+                if raw["lab"] is None:
+                    record["reason"] = "insufficient_soil_pixels"
+                elif set(raw["warnings"]) - {"no_close_munsell_match"}:
+                    record["reason"] = "quality_review"
+                else:
+                    record["reason"] = "legacy_raw_eligible"
+                continue
             corrected = analyze_image(im, reference, roi=row["soil_roi"], gray=True, gray_roi=row["gray_roi"])
-            record.update({"raw": raw, "corrected": corrected, "decoding": decoding})
+            record["corrected"] = corrected
             # No Munsell match does not invalidate continuous Lab features.
             acceptable = {"no_close_munsell_match"}
             if raw["lab"] is None or corrected["lab"] is None:
