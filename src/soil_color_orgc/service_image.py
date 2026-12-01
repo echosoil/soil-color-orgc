@@ -16,10 +16,14 @@ class ImageRejected(ValueError):
 
 
 def decode_image(payload: bytes, media_type: str):
+    return _decode_bounded(payload, media_type, MAX_BYTES, MAX_PIXELS, MAX_DIMENSION)
+
+
+def _decode_bounded(payload, media_type, max_bytes, max_pixels, max_dimension):
     expected = MEDIA_FORMATS.get(media_type)
     if expected is None:
         raise ImageRejected("unsupported_media_type")
-    if not payload or len(payload) > MAX_BYTES:
+    if not payload or len(payload) > max_bytes:
         raise ImageRejected("invalid_image_size")
     try:
         with Image.open(BytesIO(payload), formats=list(MEDIA_FORMATS.values())) as original:
@@ -28,7 +32,7 @@ def decode_image(payload: bytes, media_type: str):
             width, height = original.size
             if min(width, height) < 32:
                 raise ImageRejected("image_too_small")
-            if max(width, height) > MAX_DIMENSION or width * height > MAX_PIXELS:
+            if max(width, height) > max_dimension or width * height > max_pixels:
                 raise ImageRejected("image_dimensions_exceeded")
             if getattr(original, "n_frames", 1) != 1:
                 raise ImageRejected("animated_image_not_supported")
