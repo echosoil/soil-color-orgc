@@ -25,7 +25,10 @@ def main():
                     "code_revision":args.commit,
                     "versions":{n:importlib.metadata.version(n) for n in ("numpy","scikit-learn")}})
     args.out.mkdir(parents=True,exist_ok=False,mode=0o700)
-    for name,obj in [("model-comparison-summary.json",summary),("model-predictions.local.json",predictions)]:
+    prediction_payload=(json.dumps(predictions,indent=2,allow_nan=False)+"\n").encode("utf-8")
+    summary["predictions_sha256"]=hashlib.sha256(prediction_payload).hexdigest()
+    (args.out/"model-predictions.local.json").write_bytes(prediction_payload)
+    for name,obj in [("model-comparison-summary.json",summary)]:
         with (args.out/name).open("w",encoding="utf-8") as h:
             json.dump(obj,h,indent=2,allow_nan=False)
             h.write("\n")
