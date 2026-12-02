@@ -63,3 +63,13 @@ def test_invalid_roi(roi):
 def test_legacy_fallback():
     r = ip.extract_color_features(np.full((400, 300, 3), 255, dtype=np.uint8), strict=False)
     assert r["lab"] is not None and r["used_full_roi_fallback"]
+
+
+def test_lab_without_munsell_reference():
+    r=analyze_image(soil())
+    matched=analyze_image(soil(),reference())
+    assert r["lab"]==matched["lab"]
+    assert r["reference_sha256"] is None and r["munsell"] is None
+    assert r["carbon_proxy"] is None
+    with pytest.raises(ValueError,match="requires a reference"):
+        analyze_image(soil(),exploratory_carbon=True)

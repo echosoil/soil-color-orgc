@@ -3,6 +3,11 @@
 
 set -euo pipefail
 
+: "${CITIZEN_QUANTITY:?Set CITIZEN_QUANTITY=SOM or SOC after verifying the stored orgC_CS quantity}"
+case "$CITIZEN_QUANTITY" in SOC|SOM) ;; *) echo "Invalid CITIZEN_QUANTITY" >&2; exit 2 ;; esac
+SOM_FACTOR="${SOM_FACTOR:-1.724}"
+export PYTHONPATH="src${PYTHONPATH:+:$PYTHONPATH}"
+
 INCLUDE_WITHOUT_GRAY="${INCLUDE_WITHOUT_GRAY:-1}"
 
 LAB_FILES=(
@@ -51,7 +56,7 @@ python3 scripts/make_color_swatches.py \
 echo
 echo "=== 3. Compare citizen estimates with laboratory results ==="
 
-python3 scripts/presentation/01_orgc_lab_vs_cs.py
+python3 scripts/presentation/01_orgc_lab_vs_cs.py --citizen-quantity "$CITIZEN_QUANTITY" --som-factor "$SOM_FACTOR"
 
 echo
 echo "=== 4. Compare direct SOC formula with laboratory results ==="
@@ -79,6 +84,7 @@ python3 scripts/make_presentation_report.py \
   --with-gray outputs/test_stat_orgC_enriched_combined.xlsx \
   --experiment-dir outputs/model_experiment \
   --out outputs/presentation_report \
+  --citizen-quantity "$CITIZEN_QUANTITY" --som-factor "$SOM_FACTOR" \
   --qc-max-samples 8
 
 echo

@@ -23,7 +23,10 @@ def main():
     p.add_argument("--resolution-dir",type=Path,required=True)
     p.add_argument("--audit-dir",type=Path,required=True)
     p.add_argument("--lab",nargs="+",required=True)
-    p.add_argument("--ack-citizen-and-lab-orgc-mass-percent",choices=["yes"],required=True)
+    p.add_argument("--citizen-quantity",choices=["SOC","SOM"],required=True,help="Quantity stored in orgC_CS, not original app label")
+    p.add_argument("--som-factor",type=float,default=1.724)
+    p.add_argument("--sensitivity-factors",type=float,nargs="*",default=[2.0])
+    p.add_argument("--ack-citizen-and-lab-mass-percent",choices=["yes"],required=True)
     p.add_argument("--out",type=Path,required=True)
     args=p.parse_args()
     os.umask(0o077)
@@ -52,11 +55,14 @@ def main():
     if any(file_digest(x)!=actual[x.name] for x in paths):
         raise RuntimeError("Workbook changed during read")
     citizens=citizen_values(prov,lab)
-    summary,common=compare_common(records,predictions["all_raw"],citizens)
+    summary,common=compare_common(records,predictions["all_raw"],citizens,
+                                  citizen_quantity=args.citizen_quantity,som_factor=args.som_factor,
+                                  sensitivity_factors=args.sensitivity_factors)
     summary.update({"features_sha256":features_hash,"model_summary_sha256":model_hash,
                     "predictions_sha256":pred_hash,"resolution_provenance_sha256":prov_hash,
                     "audit_summary_sha256":audit_summary_hash,"lab_sources":actual,
-                    "limitations":["Operator confirms citizen and laboratory values are comparable organic carbon mass percentages.",
+                    "limitations":["Operator confirms laboratory SOC and stored citizen quantity in comparable dry-soil mass percent.",
+                                   "SOM conversion is approximate and convention-based; sensitivity factors are fixed before analysis, not tuned.",
                                    "Citizen estimates are observed, not fitted. Disagreements and invalid values excluded.",
                                    "Heuristic applied to current raw Lab and Munsell (not historical image pipeline).",
                                    "Models use existing nested out-of-fold predictions; common subset not used for retuning.",
