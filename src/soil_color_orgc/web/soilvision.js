@@ -133,7 +133,7 @@ function render(r){
   if(r.gray_region){showGray(r.gray_region,r.image_width,r.image_height);metric("Grey region source",r.gray_region.source.replaceAll("_"," "));}
   el("gray-details").hidden=!r.gray_region?.patch_measurements;el("gray-report").textContent=(r.gray_region?.patch_measurements||[]).map(p=>p.scale_label+": "+[p.measured_R,p.measured_G,p.measured_B].map(v=>v.toFixed(1)).join(" / ")+" → "+[p.after_R,p.after_G,p.after_B].map(v=>v.toFixed(1)).join(" / ")+" (target "+p.target_gray.toFixed(1)+")").join("\n");
   metric("ICC handling",r.image_decoding.icc_status.replaceAll("_"," "));
-  metric("Carbon prediction","Disabled");
+  metric("Carbon prediction","Research model under validation");
   el("warnings").replaceChildren();
   const labels={gray_calibration_failed:"Grey correction failed; uncorrected image used.",gray_region_not_accepted:"Grey region was not accepted; check all 11 patches and select manually if appropriate.",gray_imbalance_not_improved:"Grey imbalance did not improve.",insufficient_soil_pixels:"Insufficient selected soil pixels.",high_lightness_check_roi:"High lightness; check the selected region.",no_close_munsell_match:"No reference colour within the matching threshold."};
   (r.warnings.length?r.warnings:["none"]).forEach(w=>{const li=document.createElement("li");li.textContent=w==="none"?"No algorithm warnings. This does not establish measurement validity.":labels[w]||w;el("warnings").append(li);});

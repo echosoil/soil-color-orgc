@@ -6,6 +6,7 @@ import matplotlib.pyplot as plt
 from scipy.stats import pearsonr, spearmanr
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.linear_model import LinearRegression
+from soil_color_orgc.carbon_units import to_soc_pct, validate_factor
 
 
 INPUT_XLSX = "outputs/test_stat_orgC_enriched_with_gray.xlsx"
@@ -15,6 +16,8 @@ LAB_COL = "orgC_lab"
 # CS_COL = "orgC_CS"
 CS_COL = "SOC_est%"
 ID_COL = "ID"
+CS_QUANTITY = "SOC"
+SOM_FACTOR = 1.724
 
 
 def to_numeric_clean(series):
@@ -69,7 +72,10 @@ def main():
         raise ValueError("No valid rows after removing missing lab/CS values.")
 
     y_true = clean[LAB_COL].values
-    y_pred = clean[CS_COL].values
+    clean["reported_pct"] = clean[CS_COL]
+    clean["reported_quantity"] = CS_QUANTITY
+    clean["comparison_soc_pct"] = clean[CS_COL].map(lambda v: to_soc_pct(v, CS_QUANTITY, SOM_FACTOR))
+    y_pred = clean["comparison_soc_pct"].values
 
     error = y_pred - y_true
     abs_error = np.abs(error)
@@ -105,6 +111,9 @@ def main():
 
     stats = {
         "n": n,
+        "reported_quantity": CS_QUANTITY,
+        "comparison_quantity": "SOC",
+        "som_to_soc_divisor": validate_factor(SOM_FACTOR) if CS_QUANTITY == "SOM" else 1.0,
         "lab_mean": np.mean(y_true),
         "lab_sd": np.std(y_true, ddof=1),
         "CS_mean": np.mean(y_pred),
@@ -146,7 +155,7 @@ def main():
     print(f"Bland-Altman 95% limits: {loa_lower:.3f} to {loa_upper:.3f}")
     print(
         "Calibration formula: "
-        f"orgC_lab ≈ {model.intercept_:.3f} + {model.coef_[0]:.3f} * orgC_CS"
+        f"orgC_lab ≈ {model.intercept_:.3f} + {model.coef_[0]:.3f} * comparison_soc_pct"
     )
     print(f"Calibration R²: {r2_calibration:.3f}")
 

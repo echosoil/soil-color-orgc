@@ -138,6 +138,8 @@ def create_app(reference_path=None, pilot_settings=None):
             "method": "soil-colour-v2-preview",
             "reference_sha256": request.app.state.reference.sha256,
             "carbon_prediction": "disabled",
+            "carbon_prediction_reason": "research_model_under_validation",
+            "planned_carbon_quantity": "SOC",
             "service_mode": request.app.state.pilot.mode,
             "limits": {
                 "max_upload_bytes": MAX_BYTES, "max_pixels": MAX_PIXELS,

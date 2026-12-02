@@ -24,10 +24,19 @@ def test_shared_cohort_and_heuristic():
         predictions.append({"sample_id":ident,"group_id":ident,"fold":i+1,"orgC_lab":float(i+1),
                             "raw_polynomial_ridge":float(i+1),"raw_log_polynomial_ridge":float(i+1)})
         citizens[ident]={"status":"eligible" if i<2 else "missing_citizen_estimate","value":4. if i<2 else None}
-    s,rows=compare_common(records,predictions,citizens)
+    s,rows=compare_common(records,predictions,citizens,citizen_quantity="SOC")
     assert s["common_n"]==2
     assert s["models"]["raw_polynomial_ridge"]["mae_pct_points"]==0
     assert s["models"]["raw_polynomial_ridge"]["wins_vs_citizen"]==2
     assert s["heuristic_methods"]=={"munsell":2}
     with pytest.raises(ValueError,match="cohort"):
-        compare_common(records,predictions[:-1],citizens)
+        compare_common(records,predictions[:-1],citizens,citizen_quantity="SOC")
+
+    som,rows=compare_common(records,predictions,citizens,citizen_quantity="SOM")
+    assert rows[0]["citizen_reported_pct"]==4.
+    assert rows[0]["citizen_soc_pct"]==pytest.approx(4/1.724)
+    assert [s["som_to_soc_divisor"] for s in som["sensitivity"]]==[1.724,2.0]
+    assert all(s["n"]==2 for s in som["sensitivity"])
+    assert som["sensitivity"][1]["models"]["citizen"]["mae_pct_points"]==pytest.approx(.5)
+    assert all(s["models"]["raw_polynomial_ridge"]["mae_pct_points"]==0 for s in som["sensitivity"])
+    assert s["primary_som_to_soc_divisor"]==1.0

@@ -251,17 +251,23 @@ def interpret_metrics(metrics: dict, mode: str, model_name: str | None = None) -
     return comments
 
 
-def build_citizen_comparison(lab: pd.DataFrame, lab_col: str, citizen_col: str) -> ComparisonResult | None:
+def build_citizen_comparison(lab: pd.DataFrame, lab_col: str, citizen_col: str, *, citizen_quantity, som_factor=1.724) -> ComparisonResult | None:
+    from soil_color_orgc.carbon_units import to_soc_pct, validate_factor
     if lab_col not in lab.columns or citizen_col not in lab.columns:
         return None
     df = clean_pair_df(lab, lab_col, citizen_col)
     if df.empty:
         return None
-    metrics = compute_metrics(df[lab_col], df[citizen_col])
+    df = df.copy()
+    df["citizen_reported_pct"] = df[citizen_col]
+    df["citizen_reported_quantity"] = citizen_quantity
+    df["citizen_soc_pct"] = df[citizen_col].map(lambda v: to_soc_pct(v, citizen_quantity, som_factor))
+    divisor = validate_factor(som_factor) if citizen_quantity == "SOM" else 1.0
+    metrics = compute_metrics(df[lab_col], df["citizen_soc_pct"])
     return ComparisonResult(
         "citizen_baseline", "Laboratory vs citizen-science estimate", "Citizen-science orgC estimate",
-        df, lab_col, citizen_col,
-        "External baseline only; it is not used to train or select image models.",
+        df, lab_col, "citizen_soc_pct",
+        f"External baseline only. Stored {citizen_quantity} divided by {divisor:g} to compare SOC mass percent; not used to train or select image models.",
         metrics, interpret_metrics(metrics, "citizen")
     )
 
@@ -765,7 +771,7 @@ def run_report(args: argparse.Namespace) -> None:
     selected_result, selected_row = build_selected_model_comparison(experiment["summary"], experiment["predictions"])
 
     results: list[ComparisonResult] = []
-    citizen = build_citizen_comparison(lab, args.lab_col, args.citizen_col)
+    citizen = build_citizen_comparison(lab, args.lab_col, args.citizen_col, citizen_quantity=args.citizen_quantity, som_factor=args.som_factor)
     if citizen is not None:
         results.append(citizen)
     else:
@@ -821,6 +827,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--out", default="outputs/presentation_report", help="Output directory for static HTML report.")
     parser.add_argument("--lab-col", default="orgC_lab")
     parser.add_argument("--citizen-col", default="orgC_CS")
+    parser.add_argument("--citizen-quantity", choices=["SOC", "SOM"], required=True)
+    parser.add_argument("--som-factor", type=float, default=1.724)
     parser.add_argument("--gray-estimate-col", default="SOC_est%")
     parser.add_argument("--title", default="Grey-scale soil orgC model report")
     parser.add_argument("--qc-sample-codes", nargs="*", default=None, help="Example: --qc-sample-codes APKC HGCM XGXK")

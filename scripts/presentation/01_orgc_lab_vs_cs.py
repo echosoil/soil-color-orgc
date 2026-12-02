@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Must be run from the project root.
 
+import argparse
 import importlib.util
 from pathlib import Path
 
@@ -33,4 +34,10 @@ compare.LAB_COL = "orgC_lab"
 compare.CS_COL = "orgC_CS"
 compare.ID_COL = "ID"
 
+parser = argparse.ArgumentParser(description="Compare stored citizen values to laboratory SOC")
+parser.add_argument("--citizen-quantity", choices=["SOC", "SOM"], required=True)
+parser.add_argument("--som-factor", type=float, default=1.724)
+args = parser.parse_args()
+compare.CS_QUANTITY = args.citizen_quantity
+compare.SOM_FACTOR = args.som_factor
 compare.main()
