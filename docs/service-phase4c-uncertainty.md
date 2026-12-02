@@ -1,0 +1,17 @@
+# Phase 4C.6 — image-only SOC uncertainty and applicability
+
+Citizen data is strictly an external comparison baseline. This experiment takes no citizen workbooks, values, benchmark or hybrid outputs. Predictors: raw CIE Lab only. Target: laboratory organic carbon dry-soil mass percent. Munsell labels, grey-corrected features and earlier OOF prediction values are not predictors. Retain the two image-only ridge families chosen in exploratory comparisons, not hybrid or classification.
+
+Reuse verified 529-sample recovery feature cache and original raw model OOF fold assignments. Five outer folds; for each, split remaining groups by fixed seed 42 + fold into 75% proper training and 25% calibration groups. Fit and tune on proper training with three inner group folds, same grid and clipped MAE as before. No calibration or test outcomes enter model tuning. Use group maximum calibration residuals and finite-sample order statistic ceil((n_groups+1)*coverage), no interpolation; reject insufficient groups for a finite 95% interval. Evaluate both fixed absolute residual and prediction-scaled residual (absolute error divided by sqrt(1+clipped predicted SOC)), for nominal 80%, 90%, 95%. Clip interval bounds to physical SOC range 0–100%. Report sample and group coverage, widths, misses above/below, and retrospective lab-range, predicted-range, photo-source and applicability subgroup metrics. Calibration uses group maxima so under exchangeability of groups it targets simultaneous coverage within a new group. No subgroup guarantees; the present groups are individual samples. Pooled outer-fold metrics are descriptive and not independent external validation.
+
+Applicability: standardize raw Lab on proper training only; score each observation by mean distance to its five nearest training observations. Threshold is finite-sample 95% quantile of group maximum calibration distances, independent of calibration SOC. Flag outside threshold; report errors and interval coverage inside/outside. This is a colour-domain flag, not a certificate of soil or camera validity. Do not select thresholds or interval methods to optimize held-out coverage and then claim independent validation.
+
+Run from repository root with existing validation environment and a clean tracked checkout:
+
+    OUT=outputs/validation/expanded-recovered-20261201T192516Z
+    MODELS="$(ls -dt outputs/validation/recovered-models-* | head -n 1)"
+    UNCERTAINTY="outputs/validation/uncertainty-$(date -u +%Y%m%dT%H%M%SZ)"
+    PYTHONPATH=src python scripts/evaluate_soilvision_uncertainty.py \
+      --features-dir "$OUT" --models-dir "$MODELS" --out "$UNCERTAINTY"
+
+Select exact prior successful matching model directory if latest is not it. The CLI verifies feature/prediction digests and cohort metadata. Output uncertainty-summary.json (aggregate) and uncertainty-predictions.local.json (private partitions and OOF intervals). No photographs decoded, no citizen data opened, no model serialized, no Docker rebuild or service change. Point metrics can be worse than earlier CV because proper training excludes calibration groups. Next inspect width/coverage and flagged samples; decide on a predeclared primary model and interval method, document all results, and design frozen model/calibration artifact for restricted experimental pilot with fresh independent validation. SOC-to-SOM conversion of estimates/intervals belongs to later service packaging; conversion uncertainty is distinct from SOC regression uncertainty.
