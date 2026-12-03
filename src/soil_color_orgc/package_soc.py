@@ -120,7 +120,7 @@ def fit_one(rows,mode,train_groups,cal_groups,*,reference_sha256,release_id):
     # Round-trip through JSON before testing the actual portable evaluator.
     model=runtime.validate(json.loads(canonical(model)))
     eligible=[i for i in range(len(rows)) if mode=="basic" or texture[i] in cats]
-    actual=np.asarray([runtime.point_prediction(model,lab[i],texture[i]) for i in eligible])
+    actual=np.asarray([runtime.point_prediction(model,lab[i].tolist(),texture[i]) for i in eligible])
     max_delta=float(np.max(np.abs(actual-p[eligible])))
     if not np.allclose(actual,p[eligible],rtol=1e-10,atol=1e-8):
         raise RuntimeError("Portable prediction parity failed")

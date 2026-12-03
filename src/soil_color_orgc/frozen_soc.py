@@ -152,7 +152,7 @@ def point_prediction(model,lab,texture=None):
     if not math.isfinite(log_value):
         raise ValueError("Nonfinite model prediction")
     # Avoid overflow while applying the prescribed physical clipping.
-    return math.expm1(min(math.log1p(100),max(0.,log_value)))
+    return min(100.,math.expm1(min(math.log1p(100),max(0.,log_value))))
 
 
 def interval(model,pred,key="standard_90"):
