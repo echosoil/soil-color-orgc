@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SoilVision | ECHO Soil Colour Analysis</title>
+  <title>SoilVision | Soil colour and organic carbon</title>
   <link rel="stylesheet" href="/assets/soilvision.css">
   <script defer src="/assets/soilvision.js"></script>
 </head>
 <body>
 <header><div class="shell masthead"><a class="brand" href="/">Soil<span>Vision</span></a><span class="project">ECHO · Research preview</span><nav><a href="/docs">API documentation</a><a href="https://echosoil.eu">ECHO project</a></nav></div></header>
 <main class="shell">
-  <section class="intro"><p class="eyebrow">IMAGE-BASED SOIL CHARACTERIZATION</p><h1>Explore the colour of your soil.</h1><p>Extract CIE Lab colour features and compare them with a Munsell reference. Use a standardized soil photograph and select a representative region.</p></section>
+  <section class="intro"><p class="eyebrow">IMAGE-BASED SOIL CHARACTERIZATION</p><h1>Explore the colour and organic carbon of your soil.</h1><p>Characterize soil colour in CIE Lab and Munsell, and optionally estimate organic carbon from a photograph. Select a representative region of a standardized soil image. Carbon estimates are experimental, not laboratory measurements.</p></section>
   <div class="layout">
     <section class="panel" aria-labelledby="input-title">
       <h2 id="input-title">1. Prepare the photograph</h2>
@@ -35,22 +35,42 @@
       </div>
       <label class="check"><input type="checkbox" id="gray"> Attempt eleven-patch grey-scale correction</label>
       <p class="muted">Enable only when the expected black-to-white reference card is present near the bottom. A successful calculation does not verify physical calibration.</p>
+      <fieldset id="carbon-controls"><legend>Organic carbon (experimental)</legend>
+        <p id="carbon-availability" role="status" aria-live="polite">Checking carbon model availability…</p>
+        <label class="check"><input type="checkbox" id="carbon-request" disabled> Include experimental SOC / SOM estimation</label>
+        <label for="texture">Soil texture (optional)</label>
+        <select id="texture" disabled><option value="">Not specified — image only</option></select>
+        <p id="texture-note" class="muted">Texture is optional. Only supply a descriptor known independently of laboratory results.</p>
+        <p class="muted">Carbon always uses uncorrected colour from the selected soil region, even if grey correction is enabled above.</p>
+      </fieldset>
       <button type="button" id="analyze" disabled>Analyze photograph</button>
       <p id="message" role="status" aria-live="polite">Choose a photograph to begin.</p>
     </section>
     <section class="panel" aria-labelledby="result-title">
       <h2 id="result-title">2. Analysis results</h2>
-      <p id="placeholder" class="muted">Your colour measurements and quality diagnostics will appear here.</p>
+      <p id="placeholder" class="muted">Your colour characterization, quality diagnostics and requested carbon estimates will appear here.</p>
       <div id="results" hidden>
         <p id="status" class="status" role="status"></p>
         <div class="swatches"><div><canvas id="extracted" width="180" height="76" aria-label="Approximate extracted colour"></canvas><strong>Extracted colour</strong><p id="lab"></p></div><div><canvas id="matched" width="180" height="76" aria-label="Approximate Munsell reference colour"></canvas><strong>Munsell reference</strong><p id="munsell"></p></div></div>
         <p id="swatch-note" class="muted"></p>
         <dl id="metrics"></dl>
         <details id="gray-details" hidden><summary>Grey patch measurements (RGB before / after)</summary><pre id="gray-report"></pre></details><h3>Quality warnings</h3><ul id="warnings"></ul>
+        <section class="carbon-result" id="carbon-result" aria-labelledby="carbon-title">
+          <h3 id="carbon-title">Organic carbon estimation</h3>
+          <p id="carbon-status" role="status" aria-live="polite"></p>
+          <div id="carbon-values" hidden>
+            <div class="carbon-cards"><div><span>Estimated SOC</span><strong id="soc-value"></strong><small>Organic carbon · dry-soil mass %</small></div><div><span>Derived SOM</span><strong id="som-value"></strong><small>Organic matter · conventional conversion</small></div></div>
+            <p id="carbon-mode" class="muted"></p><p id="carbon-fallback" class="notice" hidden></p>
+            <div class="interval-panel"><h4>Nominal 90% prediction interval</h4><p id="soc-interval" class="interval-value"></p><p id="som-interval" class="muted"></p><canvas id="soc-interval-plot" width="600" height="82" aria-hidden="true"></canvas><p class="muted">Marginal coverage under calibration assumptions, not a guarantee for this soil. SOM conversion uncertainty is excluded.</p></div>
+            <p id="carbon-domain" class="notice"></p>
+            <h4>Interpretation and limitations</h4><ul id="carbon-warnings"></ul>
+            <details><summary>Research interval and model details</summary><p id="research-interval"></p><p id="research-som-interval"></p><p class="muted">The nominal 95% upper-heavy research interval may be very wide. It is not necessarily more informative for individual soils.</p><pre id="carbon-provenance"></pre></details>
+          </div>
+        </section>
         <details><summary>Method and provenance</summary><pre id="provenance"></pre></details>
         <div class="actions"><button type="button" id="json" class="secondary">Download JSON</button><button type="button" id="csv" class="secondary">Download CSV</button></div>
       </div>
-      <aside><strong>Scientific scope</strong><p>This is an exploratory colour characterization tool, not a laboratory measurement or validated organic carbon prediction. Colour depends on lighting, moisture, camera and sample preparation.</p></aside>
+      <aside><strong>Scientific scope</strong><p>Colour characterization and carbon estimates are exploratory. Colour depends on lighting, moisture, camera and sample preparation. Carbon estimates can substantially underestimate carbon-rich soils and have not undergone independent validation. Laboratory analysis remains the reference.</p></aside>
     </section>
   </div>
   <section class="privacy"><h2>Handling your image</h2><p>Preview, optional grey detection and analysis send the original image to the server in separate requests. The application processes it in memory and does not persist uploaded photographs. This is a restricted research preview, not a public production service.</p></section>
