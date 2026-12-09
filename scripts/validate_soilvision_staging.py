@@ -78,6 +78,10 @@ def browser_check(base,password,body):
             page.locator("#photo").set_input_files({"name":"synthetic.png","mimeType":"image/png","buffer":body})
             expect(page.locator("#preview")).to_be_visible()
             expect(page.locator("#analyze")).to_be_enabled()
+            # Legacy colour-only regression, even with SOC enabled.
+            expect(page.locator("#carbon-availability")).not_to_contain_text("Checking")
+            if page.locator("#carbon-request").is_checked():
+                page.locator("#carbon-request").uncheck()
             # Draw a soil ROI with pointer interaction; assert inputs change.
             page.locator("#stage").scroll_into_view_if_needed()
             box=page.locator("#stage").bounding_box()
@@ -106,7 +110,7 @@ def browser_check(base,password,body):
                 page.locator("#json").click()
             data=json.loads(Path(info.value.path()).read_text())
             assert data["gray_calibration"]=="applied" and data["carbon_proxy"] is None
-            assert data["gray_region"]["source"]=="manual"
+            assert data["gray_region"]["source"]=="manual" and "carbon" not in data
             with page.expect_download() as info:
                 page.locator("#csv").click()
             with Path(info.value.path()).open(newline="",encoding="utf-8") as handle:
@@ -116,6 +120,74 @@ def browser_check(base,password,body):
             expect(page.locator("#results")).to_be_hidden()
             assert not external and not errors
             context.close()
+        finally:
+            browser.close()
+
+
+def carbon_browser_check(base,password,body,release):
+    from playwright.sync_api import sync_playwright, expect
+    with sync_playwright() as p:
+        browser=p.chromium.launch(headless=True)
+        try:
+            ctx=browser.new_context(http_credentials={"username":"staging","password":password},
+                                    ignore_https_errors=True,accept_downloads=True,service_workers="block")
+            external=[]; errors=[]
+            def route_request(route):
+                if route.request.url==base or route.request.url.startswith(base+"/"):
+                    route.continue_()
+                else:
+                    external.append(True);route.abort()
+            ctx.route("**/*",route_request)
+            page=ctx.new_page()
+            page.on("pageerror",lambda error:errors.append(True))
+            page.goto(base+"/")
+            expect(page.locator("#carbon-request")).to_be_checked()
+            expect(page.locator("#texture")).to_be_enabled()
+            page.locator("#photo").set_input_files({"name":"synthetic.png","mimeType":"image/png","buffer":body})
+            expect(page.locator("#analyze")).to_be_enabled()
+            def analyze(mode,reason):
+                # Respect 12/min rate limit even during repeated analyses.
+                time.sleep(5.3)
+                page.locator("#analyze").click()
+                expect(page.locator("#carbon-values")).to_be_visible(timeout=30000)
+                expect(page.locator("#carbon-mode")).to_contain_text("Texture-enhanced" if mode=="enhanced" else "Image-only")
+                with page.expect_download() as info:
+                    page.locator("#json").click()
+                data=json.loads(Path(info.value.path()).read_text())
+                c=data["carbon"]
+                assert c["release_id"]==release and c["mode"]==mode and c["fallback_reason"]==reason
+                assert c["feature_source"]=="raw_lab" and c["independent_validation"] is False
+                assert 0<=c["soc_intervals"]["standard_90"]["lower_pct"]<=c["soc_pct"]<=c["soc_intervals"]["standard_90"]["upper_pct"]<=100
+                expect(page.locator("#soc-value")).to_have_text(f"{c['soc_pct']:.2f}%")
+                return c
+            basic=analyze("basic","texture_not_provided")
+            page.locator("#texture").select_option("sandy")
+            expect(page.locator("#results")).to_be_hidden()
+            enhanced=analyze("enhanced",None)
+            page.locator("#gray").check()
+            gray=analyze("enhanced",None)
+            assert gray==enhanced
+            page.locator("#gray").uncheck()
+            page.locator("#texture").select_option("other")
+            fallback=analyze("basic","texture_low_support")
+            assert fallback["soc_pct"]==basic["soc_pct"]
+            expect(page.locator("#carbon-fallback")).to_be_visible()
+            with page.expect_download() as info:
+                page.locator("#csv").click()
+            with Path(info.value.path()).open(newline="",encoding="utf-8") as handle:
+                rows=list(csv.DictReader(handle))
+            assert len(rows)==1 and rows[0]["carbon_mode"]=="basic"
+            assert float(rows[0]["soc_pct"])==fallback["soc_pct"] and rows[0]["carbon_release_id"]==release
+            page.locator("#carbon-request").uncheck()
+            expect(page.locator("#results")).to_be_hidden()
+            expect(page.locator("#texture")).to_be_disabled()
+            time.sleep(5.3)
+            page.locator("#analyze").click()
+            expect(page.locator("#results")).to_be_visible()
+            expect(page.locator("#carbon-values")).to_be_hidden()
+            expect(page.locator("#carbon-status")).to_have_text("Not requested.")
+            assert not external and not errors
+            ctx.close()
         finally:
             browser.close()
 
@@ -139,6 +211,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--out",type=Path,required=True)
     p.add_argument("--browser",action="store_true")
+    p.add_argument("--soc-release",help="Require enabled frozen release; run additional SOC browser acceptance with --browser")
     p.add_argument("--restart",action="store_true")
     p.add_argument("--audit",action="store_true")
     p.add_argument("--requests",type=int,default=12)
@@ -223,7 +296,12 @@ def main():
             check("proxy key overwritten; cannot bypass user authentication",spoof)
             def metadata():
                 r=expect_status(get("/api/v1/models"),200).json()
-                assert r["carbon_prediction"]=="disabled" and r["service_mode"]=="pilot"
+                assert r["service_mode"]=="pilot"
+                if args.soc_release:
+                    assert r["carbon_prediction"]=="experimental" and r["carbon_release_id"]==args.soc_release
+                    report["carbon_release_id"]=r["carbon_release_id"]
+                else:
+                    assert r["carbon_prediction"]=="disabled"
                 for path in ("/docs","/openapi.json","/assets/soilvision.css","/assets/soilvision.js"):
                     expect_status(get(path),200)
                 expect_status(get("/ops/metrics"),404)
@@ -257,6 +335,9 @@ def main():
             if args.browser:
                 time.sleep(26)
                 check("Chromium upload, ROI, grey overlay and downloads",lambda:browser_check(base,password,body))
+                if args.soc_release:
+                    time.sleep(26)
+                    check("Chromium SOC opt-in, texture, raw invariance and exports",lambda:carbon_browser_check(base,password,body,args.soc_release))
             else:
                 record("Chromium acceptance","NOT_RUN","--browser not selected")
             time.sleep(26)
@@ -300,6 +381,10 @@ def main():
                     for _ in range(30):
                         try:
                             if get("/health").status_code==200:
+                                if args.soc_release:
+                                    metadata=get("/api/v1/models").json()
+                                    if metadata.get("carbon_prediction")!="experimental" or metadata.get("carbon_release_id")!=args.soc_release:
+                                        continue
                                 return
                         except httpx.HTTPError:
                             pass

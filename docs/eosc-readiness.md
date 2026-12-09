@@ -12,8 +12,8 @@ This is an engineering checklist, not a certified policy compliance assessment. 
 | Area | State | Next evidence / gate |
 | --- | --- | --- |
 | Scientific functionality | Exploratory report and frozen artifacts completed | Preserve exact release, limitations; independent external validation separate |
-| API and documentation | Colour API exists; SOC adapter proposed in PR #20 | CI, approved staged model loading and authenticated upload smoke |
-| Web interface | Colour only | PR #21 texture selector, SOC/SOM intervals, warnings, download, accessibility |
+| API and documentation | SOC adapter merged in PR #20; operator reported working staging inference | Retain automated SOC-enabled acceptance evidence |
+| Web interface | SOC-aware UI proposed in PR #21 | Browser acceptance in enabled and disabled modes, exports, manual accessibility review |
 | Container portability | Earlier restricted pilot and staging | PR #22 immutable image, locked dependencies/base digest, approved private mounts, rollback |
 | Security and capacity | Earlier bounded pilot only | PR #23 approved load/security/recovery tests, worker isolation and deadlines, external TLS/access checks |
 | Authentication/authorization | Basic auth pilot only | PR #24 configurable federation integration, agreed Node attributes and access policy |
