@@ -16,6 +16,7 @@ from .service_preview import preview_payload, colour_swatches, gray_preview_payl
 
 from .analysis import Reference, analyze_image
 from .service_ops import PilotSettings, OperationsMiddleware, OpsCounters
+from .service_carbon import CarbonService
 from .service_image import (
     MEDIA_FORMATS, MAX_BYTES, MAX_DIMENSION, MAX_PIXELS, ImageRejected, decode_image,
 )
@@ -66,12 +67,22 @@ async def read_bounded_body(request):
     return bytes(body)
 
 
-def analyze_payload(body, media, reference, roi, gray, gray_roi=None):
+def analyze_payload(body, media, reference, roi, gray, gray_roi=None, carbon_service=None,
+                    texture=None, ops=None):
     image, decoding = decode_image(body, media)
+    # Carbon uses the raw extraction even when corrected colour is requested.
+    raw = None
+    if carbon_service is not None and carbon_service.status == "experimental" and gray:
+        raw = analyze_image(image, reference, roi=roi, gray=False)
     result = analyze_image(image, reference, roi=roi, gray=gray, gray_roi=gray_roi)
     result["swatches"] = colour_swatches(result, reference)
     result["image_decoding"] = decoding
     result["scientific_status"] = "exploratory_colour_characterization_not_lab_measurement"
+    if carbon_service is not None:
+        carbon = carbon_service.evaluate(raw if raw is not None else result, texture)
+        result["carbon"] = carbon
+        if ops is not None:
+            ops.record_carbon(carbon)
     return result
 
 
@@ -85,15 +96,17 @@ def create_app(reference_path=None, pilot_settings=None):
         app.state.slots = BoundedSemaphore(MAX_ACTIVE_REQUESTS)
         app.state.pilot = pilot_settings if pilot_settings is not None else PilotSettings.from_env()
         app.state.ops = OpsCounters()
+        app.state.carbon = CarbonService.from_env(app.state.reference.sha256)
         cv2.setNumThreads(1)
         yield
 
     app = FastAPI(
         title="ECHO Soil Colour Analysis",
-        version="0.4.0",
+        version="0.5.0",
         description=(
             "Exploratory soil colour characterization. "
-            "No validated carbon prediction. Restricted pilot requires an authorized proxy."
+            "Optional experimental SOC/SOM prediction, not laboratory measurement. "
+            "Restricted pilot requires an authorized proxy."
         ),
         lifespan=lifespan,
     )
@@ -126,7 +139,8 @@ def create_app(reference_path=None, pilot_settings=None):
 
     @app.get("/health")
     def health(request: Request):
-        return {"status": "ok", "reference_sha256": request.app.state.reference.sha256}
+        return {"status": "ok", "reference_sha256": request.app.state.reference.sha256,
+                "carbon_prediction": request.app.state.carbon.status}
 
     @app.get("/ops/metrics", include_in_schema=False)
     def ops_metrics(request: Request):
@@ -137,8 +151,7 @@ def create_app(reference_path=None, pilot_settings=None):
         return {
             "method": "soil-colour-v2-preview",
             "reference_sha256": request.app.state.reference.sha256,
-            "carbon_prediction": "disabled",
-            "carbon_prediction_reason": "research_model_under_validation",
+            **request.app.state.carbon.metadata(),
             "planned_carbon_quantity": "SOC",
             "service_mode": request.app.state.pilot.mode,
             "limits": {
@@ -164,6 +177,8 @@ def create_app(reference_path=None, pilot_settings=None):
     )
     async def analyze(
         request: Request,
+        carbon: bool = Query(False, description="Opt in to experimental SOC/SOM prediction from raw Lab"),
+        texture: str | None = Query(None, max_length=64, description="Optional soil texture; unsupported categories fall back to image-only"),
         gray: bool = Query(False, description="Request eleven-patch grey correction"),
         gray_roi: str | None = Query(None, max_length=128, description="Exact manual grey strip, normalized x0,y0,x1,y1"),
         roi: str | None = Query(None, max_length=128, description=(
@@ -175,7 +190,8 @@ def create_app(reference_path=None, pilot_settings=None):
         if manual is not None and not gray:
             raise HTTPException(422, "gray_roi_requires_gray_true")
         return await process_upload(
-            request, analyze_payload, request.app.state.reference, region, gray, manual
+            request, analyze_payload, request.app.state.reference, region, gray, manual,
+            request.app.state.carbon if carbon else None, texture, request.app.state.ops
         )
 
     @app.post(
