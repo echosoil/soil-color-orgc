@@ -1,0 +1,24 @@
+# Explicit opt-in overlay for staging or restricted pilot; not a public release.
+# Use with -f docker-compose.staging.yml or -f docker-compose.pilot.yml.
+services:
+  soil-colour:
+    environment:
+      SOILVISION_SOC_ENABLED: "true"
+      SOILVISION_SOC_RELEASE_ID: ${SOILVISION_SOC_RELEASE_ID:?Pin approved release ID}
+      SOILVISION_SOC_BASIC_PATH: /models/basic.json
+      SOILVISION_SOC_ENHANCED_PATH: /models/enhanced.json
+      SOILVISION_SOC_BASIC_SHA256: ${SOILVISION_SOC_BASIC_SHA256:?Pin approved basic SHA256}
+      SOILVISION_SOC_ENHANCED_SHA256: ${SOILVISION_SOC_ENHANCED_SHA256:?Pin approved enhanced SHA256}
+    volumes:
+      - type: bind
+        source: ${SOILVISION_SOC_BASIC_FILE:?Absolute private basic artifact path}
+        target: /models/basic.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${SOILVISION_SOC_ENHANCED_FILE:?Absolute private enhanced artifact path}
+        target: /models/enhanced.json
+        read_only: true
+        bind:
+          create_host_path: false

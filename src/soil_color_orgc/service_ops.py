@@ -44,6 +44,7 @@ class OpsCounters:
         self.lock = Lock()
         self.started = monotonic()
         self.counts = {}
+        self.carbon_counts = {}
 
     def record(self, route, status, duration):
         route = route if route in ROUTES else "other"
@@ -55,10 +56,27 @@ class OpsCounters:
             row["total_seconds"] += duration
             row["max_seconds"] = max(row["max_seconds"], duration)
 
+    def record_carbon(self, result):
+        status = result.get("status")
+        status = status if status in {"experimental", "disabled", "unavailable", "withheld"} else "other"
+        mode = result.get("mode")
+        mode = mode if mode in {"basic", "enhanced"} else "none"
+        reason = result.get("fallback_reason") or result.get("reason") or "none"
+        if reason not in {"none", "texture_not_provided", "texture_unseen", "texture_low_support",
+                          "texture_domain_unavailable", "operator_disabled", "invalid_configuration",
+                          "artifact_verification_failed", "artifact_incompatible", "incompatible_features",
+                          "raw_image_quality_review", "prediction_failed"}:
+            reason = "other"
+        with self.lock:
+            key = (status, mode, reason)
+            self.carbon_counts[key] = self.carbon_counts.get(key, 0) + 1
+
     def snapshot(self):
         with self.lock:
             return {"uptime_seconds": round(monotonic()-self.started, 3),
                     "scope": "single_process_since_start",
+                    "carbon": [{"status": k[0], "mode": k[1], "reason": k[2], "requests": v}
+                               for k,v in sorted(self.carbon_counts.items())],
                     "requests": [{"route": k[0], "status": k[1], **dict(v)}
                                  for k,v in sorted(self.counts.items())]}
 
