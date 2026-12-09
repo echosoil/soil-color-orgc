@@ -13,8 +13,8 @@ This is an engineering checklist, not a certified policy compliance assessment. 
 | --- | --- | --- |
 | Scientific functionality | Exploratory report and frozen artifacts completed | Preserve exact release, limitations; independent external validation separate |
 | API and documentation | SOC adapter merged in PR #20; operator reported working staging inference | Retain automated SOC-enabled acceptance evidence |
-| Web interface | SOC-aware UI proposed in PR #21 | Browser acceptance in enabled and disabled modes, exports, manual accessibility review |
-| Container portability | Earlier restricted pilot and staging | PR #22 immutable image, locked dependencies/base digest, approved private mounts, rollback |
+| Web interface | PR #21 merged; GitHub CI passed; operator staging browser checks returned TargetClosedError | Local Chromium diagnostic and repeat SOC-enabled browser checks; manual accessibility review |
+| Container portability | PR #22 locked candidate builder and restricted pilot promotion procedure | Generate locked candidate, scan, validate and record approved image/base/model identities; rollback exercise |
 | Security and capacity | Earlier bounded pilot only | PR #23 approved load/security/recovery tests, worker isolation and deadlines, external TLS/access checks |
 | Authentication/authorization | Basic auth pilot only | PR #24 configurable federation integration, agreed Node attributes and access policy |
 | Monitoring and support | Local aggregate metrics | Agreed monitoring and helpdesk interfaces, incident handling, service ownership |
