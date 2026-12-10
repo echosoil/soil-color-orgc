@@ -15,7 +15,7 @@ This is an engineering checklist, not a certified policy compliance assessment. 
 | API and documentation | SOC adapter merged in PR #20; operator reported working staging inference | Retain automated SOC-enabled acceptance evidence |
 | Web interface | PR #21 merged; GitHub CI passed; operator staging browser checks returned TargetClosedError | Local Chromium diagnostic and repeat SOC-enabled browser checks; manual accessibility review |
 | Container portability | PR #22 locked candidate builder and restricted pilot promotion procedure | Generate locked candidate, scan, validate and record approved image/base/model identities; rollback exercise |
-| Security and capacity | Earlier bounded pilot only | PR #23 approved load/security/recovery tests, worker isolation and deadlines, external TLS/access checks |
+| Security and capacity | PR #23 bounded mixed SOC staging assessment proposed; no results yet | Review success/rejection and latency, hardening, restart and scans; sustained authenticated capacity, worker isolation/deadlines and external TLS/access remain open |
 | Authentication/authorization | Basic auth pilot only | PR #24 configurable federation integration, agreed Node attributes and access policy |
 | Monitoring and support | Local aggregate metrics | Agreed monitoring and helpdesk interfaces, incident handling, service ownership |
 | Service metadata and policies | Incomplete | PR #25 service description, legal owner, privacy, terms, support, sustainability, operational commitments |
