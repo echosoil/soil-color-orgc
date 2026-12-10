@@ -1,0 +1,24 @@
+# Generated release context only; BASE_IMAGE must be a reviewed digest.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE} AS builder
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1
+COPY requirements.lock /release/requirements.lock
+COPY wheels/ /release/wheels/
+RUN python -m venv /opt/soilvision && /opt/soilvision/bin/python -m pip install \
+    --no-index --find-links=/release/wheels --require-hashes --no-deps \
+    -r /release/requirements.lock && /opt/soilvision/bin/python -m pip check
+
+FROM ${BASE_IMAGE}
+ARG SOURCE_REVISION
+LABEL org.opencontainers.image.title="SoilVision" org.opencontainers.image.revision="${SOURCE_REVISION}"
+ENV PATH=/opt/soilvision/bin:$PATH PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+    OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+    MPLCONFIGDIR=/tmp/matplotlib HOME=/tmp
+WORKDIR /app
+COPY --from=builder /opt/soilvision /opt/soilvision
+COPY src/soil_color_orgc ./src/soil_color_orgc
+USER 10001:10001
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3).close()"
+CMD ["python", "-m", "uvicorn", "soil_color_orgc.service_api:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "1", "--limit-concurrency", "16", "--no-access-log", "--no-proxy-headers", "--no-server-header"]
