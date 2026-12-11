@@ -17,7 +17,12 @@ ENV PATH=/opt/soilvision/bin:$PATH PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 COPY --from=builder /opt/soilvision /opt/soilvision
 COPY src/soil_color_orgc ./src/soil_color_orgc
+# Host release context is deliberately private (umask 077). Normalize only
+# application source in the image; private model/reference mounts are untouched.
+RUN find /app/src -type d -exec chmod 0755 {} + \
+    && find /app/src -type f -exec chmod 0644 {} +
 USER 10001:10001
+RUN python -c "from soil_color_orgc import service_api; from pathlib import Path; p=Path(service_api.__file__).with_name('web'); [ (p / n).read_bytes() for n in ('index.html','soilvision.css','soilvision.js') ]"
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3).close()"
