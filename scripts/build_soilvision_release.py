@@ -16,7 +16,7 @@ import subprocess
 import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
-BASE=re.compile(r"python(?::[a-zA-Z0-9._-]+)?@sha256:[0-9a-f]{64}")
+BASE=re.compile(r"(?:docker\.io/library/|library/)?python(?::[a-zA-Z0-9._-]+)?@sha256:[0-9a-f]{64}")
 IMAGE_ID=re.compile(r"sha256:[0-9a-f]{64}")
 PIN=re.compile(r"([a-zA-Z0-9][a-zA-Z0-9_.-]*)==([a-zA-Z0-9][a-zA-Z0-9.+!_-]*)")
 
@@ -98,11 +98,51 @@ def source_context(context):
     shutil.copyfile(ROOT/"Dockerfile.release",context/"Dockerfile")
 
 
+def reuse_wheels(previous, wheels, versions, base_id, platform):
+    """Reuse only an exact, manifest-verified binary wheelhouse."""
+    manifest=json.loads((previous/"release-manifest.json").read_text())
+    context=previous/"context"
+    if manifest["base_image_id"]!=base_id or manifest["platform"]!=platform:
+        raise ValueError("Previous wheelhouse base/platform mismatch")
+    old_lock=context/"requirements.lock"
+    if sha(old_lock)!=manifest["requirements_lock_sha256"]:
+        raise ValueError("Previous lock digest mismatch")
+    lock,entries=lock_wheels(context/"wheels",versions)
+    if entries!=manifest["wheels"] or lock!=old_lock.read_text():
+        raise ValueError("Previous wheelhouse digest/inventory mismatch")
+    for entry in entries.values():
+        shutil.copyfile(context/"wheels"/entry["filename"],wheels/entry["filename"])
+    # Verify the copied bytes too.
+    if lock_wheels(wheels,versions)!=(lock,entries):
+        raise ValueError("Copied wheelhouse mismatch")
+
+
+def runtime_smoke(image):
+    code=(
+        "import os; from pathlib import Path; "
+        "from soil_color_orgc import service_api; "
+        "assert os.getuid()==10001 and os.getgid()==10001; "
+        "root=Path(service_api.__file__).parent; "
+        "paths=[p for p in root.rglob('*') if p.is_file()]; "
+        "assert paths and all(os.access(p,os.R_OK) and not os.access(p,os.W_OK) for p in paths); "
+        "assert not os.access(root,os.W_OK); "
+        "assert all((root/'web'/n).read_bytes() for n in ('index.html','soilvision.css','soilvision.js')); "
+        "print('runtime_smoke_passed')"
+    )
+    result=run("docker","run","--rm","--network","none","--user","10001:10001",
+               "--cap-drop","ALL","--security-opt","no-new-privileges",
+               "--read-only","--tmpfs","/tmp:size=64m,mode=1777","--entrypoint","python",
+               image,"-c",code)
+    if result.splitlines()[-1:]!=["runtime_smoke_passed"]:
+        raise ValueError("Non-root runtime smoke failed")
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--tested-image",required=True,help="Exact local image ID, sha256:...")
     p.add_argument("--base-image",required=True,help="Approved local Python image pinned to registry digest")
     p.add_argument("--out",required=True,type=Path)
+    p.add_argument("--reuse-release",type=Path,help="Reuse a previous manifest-verified wheelhouse without PyPI downloads")
     p.add_argument("--ack-candidate-not-approved",required=True,choices=["yes"])
     args=p.parse_args()
     if not IMAGE_ID.fullmatch(args.tested_image) or not BASE.fullmatch(args.base_image):
@@ -130,12 +170,15 @@ def main():
     pins.write_text("".join(f"{k}=={v}\n" for k,v in sorted(versions.items())),encoding="utf-8")
     # Use the tested image to resolve platform-compatible binary wheels.
     # Host-owned writable output only; no source tree, models or credentials.
-    subprocess.run(["docker","run","--rm","--user",f"{os.getuid()}:{os.getgid()}",
-                    "--mount",f"type=bind,source={pins},target=/versions.txt,readonly",
-                    "--mount",f"type=bind,source={wheels},target=/wheels",
-                    "--entrypoint","python",args.tested_image,"-m","pip","--isolated","download",
-                    "--no-cache-dir","--index-url","https://pypi.org/simple","--only-binary=:all:",
-                    "--no-deps","-r","/versions.txt","--dest","/wheels"],check=True,timeout=900)
+    if args.reuse_release:
+        reuse_wheels(args.reuse_release.resolve(),wheels,versions,base["Id"],platform)
+    else:
+        subprocess.run(["docker","run","--rm","--user",f"{os.getuid()}:{os.getgid()}",
+                        "--mount",f"type=bind,source={pins},target=/versions.txt,readonly",
+                        "--mount",f"type=bind,source={wheels},target=/wheels",
+                        "--entrypoint","python",args.tested_image,"-m","pip","--isolated","download",
+                        "--no-cache-dir","--index-url","https://pypi.org/simple","--only-binary=:all:",
+                        "--no-deps","-r","/versions.txt","--dest","/wheels"],check=True,timeout=900)
     lock,wheel_inventory=lock_wheels(wheels,versions)
     lock_path=context/"requirements.lock"; lock_path.write_text(lock,encoding="utf-8")
     tag="soilvision:release-"+revision[:12]+"-"+sha(lock_path)[:12]
@@ -147,7 +190,8 @@ def main():
     if inventory(candidate["Id"])!=versions or python_version(candidate["Id"])!=new_python:
         raise ValueError("Rebuilt dependency or Python inventory differs")
     run("docker","run","--rm","--network","none","--entrypoint","python",candidate["Id"],"-m","pip","check")
-    manifest={"status":"candidate_built_not_approved","source_revision":revision,
+    runtime_smoke(candidate["Id"])
+    manifest={"nonroot_runtime_smoke_passed":True,"status":"candidate_built_not_approved","source_revision":revision,
               "tested_image_id":tested["Id"],"tested_python":old_python,
               "base_image":args.base_image,"base_image_id":base["Id"],"python":new_python,
               "platform":platform,"image_tag":tag,"image_id":candidate["Id"],
