@@ -156,7 +156,7 @@ class OpsCounters:
             family("soilvision_carbon_results_total", "counter", "Carbon evaluation outcomes by bounded model state and reason.")
             for (status,mode,reason), count in sorted(self.carbon_counts.items()):
                 sample("soilvision_carbon_results_total",count,'{status="'+status+'",mode="'+mode+'",reason="'+reason+'"}')
-            return "\\n".join(lines)+"\\n"
+            return "\n".join(lines)+"\n"
 
 
 class OperationsMiddleware:
