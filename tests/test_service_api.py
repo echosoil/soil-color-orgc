@@ -77,10 +77,10 @@ def test_declared_and_streamed_body_limits(client, monkeypatch):
                     headers={"Content-Type": "image/png"})
     assert r.status_code == 413
     # Failure must release the capacity slot.
-    assert client.app.state.slots.acquire(blocking=False)
-    assert client.app.state.slots.acquire(blocking=False)
-    client.app.state.slots.release()
-    client.app.state.slots.release()
+    assert client.portal.call(client.app.state.admission.acquire) is None
+    assert client.portal.call(client.app.state.admission.acquire) is None
+    client.portal.call(client.app.state.admission.release)
+    client.portal.call(client.app.state.admission.release)
 
 
 def test_pixel_limit(client, monkeypatch):
@@ -92,16 +92,17 @@ def test_pixel_limit(client, monkeypatch):
 
 
 def test_busy(client):
-    slots = client.app.state.slots
+    slots = client.app.state.admission
+    slots.max_waiting = 0  # Exercise immediate full-queue rejection.
     for _ in range(service_api.MAX_ACTIVE_REQUESTS):
-        assert slots.acquire(blocking=False)
+        assert client.portal.call(slots.acquire) is None
     try:
         r = client.post("/api/v1/analyze", content=image_bytes(),
                         headers={"Content-Type": "image/png"})
         assert r.status_code == 503 and r.headers["Retry-After"] == "2"
     finally:
         for _ in range(service_api.MAX_ACTIVE_REQUESTS):
-            slots.release()
+            client.portal.call(slots.release)
 
 
 def test_icc_and_rotation(client):

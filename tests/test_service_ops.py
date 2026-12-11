@@ -79,11 +79,12 @@ def test_upload_slot_counter_released_on_bad_body(client):
     headers={"X-SoilVision-Proxy-Key":KEY.decode(),"Content-Type":"image/png"}
     assert client.post("/api/v1/analyze",headers=headers,content=b"bad").status_code==422
     assert client.app.state.ops.active_uploads==0
-    slots=client.app.state.slots
-    assert slots.acquire(False) and slots.acquire(False)
+    slots=client.app.state.admission
+    assert client.portal.call(slots.acquire) is None
+    assert client.portal.call(slots.acquire) is None
     try:
         assert client.post("/api/v1/analyze",headers=headers,content=b"bad").status_code==503
         assert client.app.state.ops.busy_rejections==1
     finally:
-        slots.release()
-        slots.release()
+        client.portal.call(slots.release)
+        client.portal.call(slots.release)

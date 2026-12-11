@@ -61,11 +61,12 @@ def test_preview_rejects_bad_image(client):
 
 
 def test_preview_busy(client):
-    slots = client.app.state.slots
-    assert slots.acquire(blocking=False)
-    assert slots.acquire(blocking=False)
+    slots = client.app.state.admission
+    slots.max_waiting = 0  # Exercise immediate full-queue rejection.
+    assert client.portal.call(slots.acquire) is None
+    assert client.portal.call(slots.acquire) is None
     try:
         assert client.post("/api/v1/preview",content=photo(),headers={"Content-Type":"image/jpeg"}).status_code == 503
     finally:
-        slots.release()
-        slots.release()
+        client.portal.call(slots.release)
+        client.portal.call(slots.release)
