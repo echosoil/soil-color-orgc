@@ -48,3 +48,42 @@ def test_configuration_fails_closed(tmp_path,monkeypatch):
         PilotSettings.from_env()
     path.write_bytes(KEY+b"\n")
     assert PilotSettings.from_env().proxy_key==KEY
+
+
+def test_prometheus_histogram_and_privacy(client):
+    headers={"X-SoilVision-Proxy-Key":KEY.decode()}
+    ops=client.app.state.ops
+    ops.record("/api/v1/analyze",200,.02)
+    ops.record("/api/v1/analyze",200,.08)
+    ops.record("/untrusted-private",503,.01)
+    ops.record_carbon({"status":"withheld","reason":"raw_image_quality_review","sample":"secret"})
+    ops.record_quality({"status":"review","sample":"secret"})
+    ops.upload_started()
+    ops.upload_rejected()
+    assert client.get("/ops/metrics?format=prometheus").status_code==403
+    r=client.get("/ops/metrics?format=prometheus",headers=headers)
+    assert r.status_code==200 and "version=0.0.4" in r.headers["content-type"]
+    assert 'soilvision_http_request_duration_seconds_bucket{route="/api/v1/analyze",status="200",le="0.025"} 1' in r.text
+    assert 'soilvision_http_request_duration_seconds_bucket{route="/api/v1/analyze",status="200",le="+Inf"} 2' in r.text
+    assert 'soilvision_uploads_active 1' in r.text
+    assert 'soilvision_upload_busy_total 1' in r.text
+    assert 'soilvision_colour_results_total{status="review"} 1' in r.text
+    assert 'soilvision_carbon_results_total{status="withheld",mode="none",reason="raw_image_quality_review"} 1' in r.text
+    assert "secret" not in r.text and "untrusted-private" not in r.text and KEY.decode() not in r.text
+    assert 'route="/ops/metrics"' not in r.text
+    ops.upload_finished()
+    assert client.get("/ops/metrics",headers=headers).json()["active_uploads"]==0
+
+
+def test_upload_slot_counter_released_on_bad_body(client):
+    headers={"X-SoilVision-Proxy-Key":KEY.decode(),"Content-Type":"image/png"}
+    assert client.post("/api/v1/analyze",headers=headers,content=b"bad").status_code==422
+    assert client.app.state.ops.active_uploads==0
+    slots=client.app.state.slots
+    assert slots.acquire(False) and slots.acquire(False)
+    try:
+        assert client.post("/api/v1/analyze",headers=headers,content=b"bad").status_code==503
+        assert client.app.state.ops.busy_rejections==1
+    finally:
+        slots.release()
+        slots.release()

@@ -78,6 +78,8 @@ def analyze_payload(body, media, reference, roi, gray, gray_roi=None, carbon_ser
     result["swatches"] = colour_swatches(result, reference)
     result["image_decoding"] = decoding
     result["scientific_status"] = "exploratory_colour_characterization_not_lab_measurement"
+    if ops is not None:
+        ops.record_quality(result)
     if carbon_service is not None:
         carbon = carbon_service.evaluate(raw if raw is not None else result, texture)
         result["carbon"] = carbon
@@ -143,8 +145,14 @@ def create_app(reference_path=None, pilot_settings=None):
                 "carbon_prediction": request.app.state.carbon.status}
 
     @app.get("/ops/metrics", include_in_schema=False)
-    def ops_metrics(request: Request):
-        return request.app.state.ops.snapshot()
+    def ops_metrics(request: Request, format: str = Query("json", max_length=16)):
+        state = request.app.state
+        if format == "prometheus":
+            return Response(state.ops.prometheus(state.carbon.status, MAX_ACTIVE_REQUESTS),
+                            media_type="text/plain; version=0.0.4; charset=utf-8")
+        if format != "json":
+            raise HTTPException(422, "invalid_metrics_format")
+        return state.ops.snapshot()
 
     @app.get("/api/v1/models")
     def models(request: Request):
@@ -221,8 +229,11 @@ async def process_upload(request, processor, *args):
     if request.headers.get("content-encoding", "identity").strip().lower() != "identity":
         raise HTTPException(415, "unsupported_content_encoding")
     slots = request.app.state.slots
+    ops = request.app.state.ops
     if not slots.acquire(blocking=False):
+        ops.upload_rejected()
         raise HTTPException(503, "analysis_busy", headers={"Retry-After": "2"})
+    ops.upload_started()
     try:
         body = await read_bounded_body(request)
         try:
@@ -238,6 +249,7 @@ async def process_upload(request, processor, *args):
             })
         return JSONResponse(result, headers={"Cache-Control": "no-store"})
     finally:
+        ops.upload_finished()
         slots.release()
 
 

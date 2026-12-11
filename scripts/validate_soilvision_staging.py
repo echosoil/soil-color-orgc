@@ -305,6 +305,7 @@ def main():
                 for path in ("/docs","/openapi.json","/assets/soilvision.css","/assets/soilvision.js"):
                     expect_status(get(path),200)
                 expect_status(get("/ops/metrics"),404)
+                expect_status(get("/ops/metrics?format=prometheus"),404)
             check("metadata, assets, OpenAPI and hidden metrics",metadata)
             # Refill rate tokens between individual upload checks.
             def paced(path,payload=body,media="image/png"):
