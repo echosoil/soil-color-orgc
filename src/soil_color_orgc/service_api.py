@@ -4,7 +4,6 @@ from contextlib import asynccontextmanager
 import math
 import os
 from pathlib import Path
-from threading import BoundedSemaphore
 
 import cv2
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -17,11 +16,14 @@ from .service_preview import preview_payload, colour_swatches, gray_preview_payl
 from .analysis import Reference, analyze_image
 from .service_ops import PilotSettings, OperationsMiddleware, OpsCounters
 from .service_carbon import CarbonService
+from .service_admission import Admission
 from .service_image import (
     MEDIA_FORMATS, MAX_BYTES, MAX_DIMENSION, MAX_PIXELS, ImageRejected, decode_image,
 )
 
 MAX_ACTIVE_REQUESTS = 2
+MAX_WAITING_REQUESTS = 8
+QUEUE_TIMEOUT_SECONDS = 3.
 BODY_TIMEOUT_SECONDS = 15
 
 
@@ -95,9 +97,10 @@ def create_app(reference_path=None, pilot_settings=None):
         if not configured:
             raise RuntimeError("Set SOIL_COLOUR_REFERENCE to an approved local reference CSV")
         app.state.reference = Reference.from_csv(Path(configured))
-        app.state.slots = BoundedSemaphore(MAX_ACTIVE_REQUESTS)
         app.state.pilot = pilot_settings if pilot_settings is not None else PilotSettings.from_env()
         app.state.ops = OpsCounters()
+        app.state.admission = Admission(MAX_ACTIVE_REQUESTS, MAX_WAITING_REQUESTS,
+                                        QUEUE_TIMEOUT_SECONDS, app.state.ops)
         app.state.carbon = CarbonService.from_env(app.state.reference.sha256)
         cv2.setNumThreads(1)
         yield
@@ -148,7 +151,8 @@ def create_app(reference_path=None, pilot_settings=None):
     def ops_metrics(request: Request, format: str = Query("json", max_length=16)):
         state = request.app.state
         if format == "prometheus":
-            return Response(state.ops.prometheus(state.carbon.status, MAX_ACTIVE_REQUESTS),
+            return Response(state.ops.prometheus(state.carbon.status, MAX_ACTIVE_REQUESTS,
+                                                           state.admission.max_waiting, state.admission.timeout),
                             media_type="text/plain; version=0.0.4; charset=utf-8")
         if format != "json":
             raise HTTPException(422, "invalid_metrics_format")
@@ -166,6 +170,8 @@ def create_app(reference_path=None, pilot_settings=None):
                 "max_upload_bytes": MAX_BYTES, "max_pixels": MAX_PIXELS,
                 "max_dimension": MAX_DIMENSION, "media_types": list(MEDIA_FORMATS),
                 "max_active_requests": MAX_ACTIVE_REQUESTS,
+                "max_waiting_requests": request.app.state.admission.max_waiting,
+                "queue_timeout_seconds": request.app.state.admission.timeout,
             },
         }
 
@@ -228,16 +234,42 @@ async def process_upload(request, processor, *args):
         raise HTTPException(415, "unsupported_media_type")
     if request.headers.get("content-encoding", "identity").strip().lower() != "identity":
         raise HTTPException(415, "unsupported_content_encoding")
-    slots = request.app.state.slots
-    ops = request.app.state.ops
-    if not slots.acquire(blocking=False):
-        ops.upload_rejected()
+    # Reject known oversize/malformed lengths before taking a slot or queueing.
+    declared = request.headers.get("content-length")
+    if declared is not None:
+        try:
+            length = int(declared)
+        except ValueError as exc:
+            raise HTTPException(400, "invalid_content_length") from exc
+        if length < 0:
+            raise HTTPException(400, "invalid_content_length")
+        if length > MAX_BYTES:
+            raise HTTPException(413, "image_too_large")
+    gate = request.app.state.admission
+    reason = await gate.acquire()
+    if reason is not None:
+        # Keep the existing API error contract; reason is internal telemetry.
         raise HTTPException(503, "analysis_busy", headers={"Retry-After": "2"})
-    ops.upload_started()
+    deferred_release = False
     try:
         body = await read_bounded_body(request)
         try:
-            result = await run_in_threadpool(processor, body, media, *args)
+            # Do not release capacity on a cancelled HTTP task while its
+            # native worker continues. Shield the worker, then hand ownership
+            # of the slot to its completion callback if the caller cancels.
+            worker = asyncio.create_task(run_in_threadpool(processor, body, media, *args))
+            try:
+                result = await asyncio.shield(worker)
+            except asyncio.CancelledError:
+                deferred_release = True
+                def release_after_worker(task):
+                    try:
+                        if not task.cancelled():
+                            task.exception()
+                    finally:
+                        gate.release()
+                worker.add_done_callback(release_after_worker)
+                raise
         except ImageRejected as exc:
             status = 413 if str(exc) in {"image_dimensions_exceeded", "icc_profile_too_large"} else 422
             raise HTTPException(status, str(exc)) from exc
@@ -249,8 +281,8 @@ async def process_upload(request, processor, *args):
             })
         return JSONResponse(result, headers={"Cache-Control": "no-store"})
     finally:
-        ops.upload_finished()
-        slots.release()
+        if not deferred_release:
+            gate.release()
 
 
 app = create_app()

@@ -21,16 +21,18 @@ MODES={
 }
 
 
-def synthetic_png():
+def synthetic_png(scale=1):
+    if scale not in (1,3,4):
+        raise ValueError('Image scale must be 1, 3 or 4')
     def chunk(name,data):
         return struct.pack("!I",len(data))+name+data+struct.pack("!I",zlib.crc32(name+data)&0xffffffff)
-    w,h=550,800
+    w,h=550*scale,800*scale
     rows=[]
     for y in range(h):
         row=bytearray(bytes([125,90,60])*w)
-        if 640<=y<704:
+        if 640*scale<=y<704*scale:
             for i in range(11):
-                row[44*3+i*120:44*3+(i+1)*120]=bytes([20+20*i])*120
+                row[(44*3+i*120)*scale:(44*3+(i+1)*120)*scale]=bytes([20+20*i])*(120*scale)
         rows.append(b"\0"+row)
     return b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack("!2I5B",w,h,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(b"".join(rows)))+chunk(b"IEND",b"")
 
@@ -73,11 +75,11 @@ def summarize(results,elapsed):
             "success_max_seconds":max(lat) if lat else None,"by_mode":by_mode}
 
 
-def run(n,concurrency,release):
+def run(n,concurrency,release,scale=1):
     if not 1<=n<=100 or not 1<=concurrency<=50 or n<concurrency:
         raise ValueError("Bounded benchmark: at most 100 requests and 50 threads per round")
     key=Path("/run/soilvision/proxy-key").read_text().strip()
-    body=synthetic_png()
+    body=synthetic_png(scale)
     modes=list(MODES)
     def request(i):
         mode=modes[i%len(modes)]
@@ -100,8 +102,10 @@ def run(n,concurrency,release):
     start=time.monotonic()
     with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as pool:
         results=list(pool.map(request,range(n)))
-    return summarize(results,time.monotonic()-start)
+    result=summarize(results,time.monotonic()-start)
+    result.update(image_width=550*scale,image_height=800*scale,image_bytes=len(body))
+    return result
 
 
 if __name__=="__main__":
-    print(json.dumps(run(int(sys.argv[1]),int(sys.argv[2]),sys.argv[3]),allow_nan=False))
+    print(json.dumps(run(int(sys.argv[1]),int(sys.argv[2]),sys.argv[3],int(sys.argv[4]) if len(sys.argv)>4 else 1),allow_nan=False))

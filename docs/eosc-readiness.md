@@ -15,7 +15,7 @@ This is an engineering checklist, not a certified policy compliance assessment. 
 | API and documentation | SOC adapter merged in PR #20; operator reported working staging inference | Retain automated SOC-enabled acceptance evidence |
 | Web interface | PR #21 merged; GitHub CI passed; operator staging browser checks returned TargetClosedError | Local Chromium diagnostic and repeat SOC-enabled browser checks; manual accessibility review |
 | Container portability | Corrected locked candidate built and locally validated (PR #24) | Operator-reviewed promotion/rollback via PR #25; OS/base scan remains open |
-| Security and capacity | Operator report: 19 checks passed, 2 external gates not run; 0 Python advisory findings; 2.02 s recovery | Sustained representative workload, bounded queue assessment, worker isolation/deadlines, OS/base/Nginx scans and external access checks |
+| Security and capacity | Operator report: 19 checks passed, 2 external gates not run; 0 Python advisory findings; 2.02 s recovery | PR #27 bounded asynchronous admission proposed; verify small/large workloads; sustained authenticated capacity, worker hard deadlines, OS/base/Nginx scans and external access remain open |
 | Authentication/authorization | Basic auth pilot only | Deferred until registration and actual Node requirements |
 | Monitoring and support | PR #26 private Prometheus exposition and operator-side textfile collector proposed | Validate collection, integrate existing private monitoring, review alerts and support ownership |
 | Service metadata and policies | Incomplete | Future service description, legal owner, privacy, terms, support, sustainability, operational commitments |

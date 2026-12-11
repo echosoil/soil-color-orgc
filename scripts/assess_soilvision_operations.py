@@ -50,11 +50,15 @@ def main():
     p.add_argument("--out",required=True,type=Path)
     p.add_argument("--soc-release",required=True)
     p.add_argument("--release-manifest",type=Path,help="Optional PR #22 manifest; require exact candidate image ID")
+    p.add_argument("--image-scale",type=int,choices=(1,3,4),default=1)
+    p.add_argument("--require-queue",action="store_true",help="Require PR27 policy and full small-image success through concurrency 8")
     p.add_argument("--max-concurrency",type=int,choices=ROUNDS,default=16)
     p.add_argument("--ack-staging-load",choices=["yes"],required=True)
     p.add_argument("--audit",action="store_true",help="Run Python advisory audit using pip-audit in operator venv")
     p.add_argument("--restart",action="store_true",help="Restart only verified staging backend and check release recovery")
     args=p.parse_args()
+    if args.require_queue and (args.image_scale!=1 or args.max_concurrency<8):
+        p.error("--require-queue needs scale 1 and at least concurrency 8")
     state=Path(os.environ["SOILVISION_STAGING_DIR"]).resolve()
     port=int(os.getenv("SOILVISION_STAGING_PORT","8443"))
     if not 1024<=port<=65535:
@@ -107,6 +111,12 @@ def main():
                     raise ValueError("Unexpected carbon release")
                 return m
             m=metadata()
+            report["admission_policy"]=m.get("limits",{})
+            if args.require_queue:
+                limits=m.get("limits",{})
+                if (limits.get("max_active_requests"),limits.get("max_waiting_requests"),limits.get("queue_timeout_seconds"))!=(2,8,3):
+                    raise ValueError("Expected bounded queue policy")
+                record("expected bounded queue policy","PASS")
             report["carbon_release_id"]=m["carbon_release_id"]
             report["reference_sha256"]=m["reference_sha256"]
             record("authenticated expected model release","PASS")
@@ -119,7 +129,7 @@ def main():
                 n=max(20,2*concurrency)
                 with ThreadPoolExecutor(max_workers=1) as pool:
                     future=pool.submit(command,"docker","exec","-i",ident,"python","-",str(n),
-                                       str(concurrency),args.soc_release,input=source,timeout=180)
+                                       str(concurrency),args.soc_release,str(args.image_scale),input=source,timeout=180)
                     samples=[]
                     for _ in range(8):
                         if future.done() and samples:break
@@ -134,9 +144,25 @@ def main():
                 result.update(concurrency=concurrency,resource_samples=samples)
                 report["rounds"].append(result)
                 status=evaluate_round(result,concurrency)
+                if args.require_queue and concurrency<=8 and result["status_counts"].get("200",0)!=result["offered"]:
+                    status="FAIL"
                 record(f"mixed SOC backend round concurrency {concurrency}",status)
                 if status=="FAIL":break
                 time.sleep(2)
+            # Capture only aggregate queue evidence before restart resets counters.
+            if args.require_queue:
+                code="""import json,urllib.request
+from pathlib import Path
+key=Path(\x27/run/soilvision/proxy-key\x27).read_text().strip()
+req=urllib.request.Request(\x27http://127.0.0.1:8080/ops/metrics\x27,headers={\x27X-SoilVision-Proxy-Key\x27:key})
+with urllib.request.urlopen(req,timeout=10) as r:
+    m=json.load(r)
+print(json.dumps({k:m[k] for k in (\x27queue\x27,\x27active_uploads\x27,\x27busy_rejections\x27)}))
+"""
+                queue=json.loads(command("docker","exec",ident,"python","-c",code))
+                report["queue_metrics_before_restart"]=queue
+                q=queue["queue"]
+                record("queue drains within bounds","PASS" if q["depth"]==0 and queue["active_uploads"]==0 and 0<q["peak"]<=8 and q["outcomes"]["admitted"]>0 else "FAIL")
             if args.restart:
                 command("docker","restart",ident,timeout=45)
                 start=time.monotonic()

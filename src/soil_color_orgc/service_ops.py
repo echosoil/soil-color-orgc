@@ -56,6 +56,12 @@ class OpsCounters:
         self.quality_counts = {}
         self.active_uploads = 0
         self.busy_rejections = 0
+        self.queue_depth = 0
+        self.queue_peak = 0
+        self.queue_outcomes = {k: 0 for k in ('admitted','timeout','cancelled')}
+        self.queue_rejections = {k: 0 for k in ('queue_full','queue_timeout')}
+        self.queue_wait_sum = 0.
+        self.queue_wait_buckets = [0] * len(LATENCY_BUCKETS)
 
     def record(self, route, status, duration):
         if route == "/ops/metrics":
@@ -82,9 +88,25 @@ class OpsCounters:
         with self.lock:
             self.active_uploads -= 1
 
-    def upload_rejected(self):
+    def upload_rejected(self, reason="queue_full"):
         with self.lock:
             self.busy_rejections += 1
+            if reason in self.queue_rejections:
+                self.queue_rejections[reason] += 1
+
+    def queue_entered(self):
+        with self.lock:
+            self.queue_depth += 1
+            self.queue_peak = max(self.queue_peak, self.queue_depth)
+
+    def queue_left(self, outcome, duration):
+        with self.lock:
+            self.queue_depth -= 1
+            self.queue_outcomes[outcome] += 1
+            self.queue_wait_sum += duration
+            for i, bound in enumerate(LATENCY_BUCKETS):
+                if duration <= bound:
+                    self.queue_wait_buckets[i] += 1
 
     def record_quality(self, result):
         status = result.get("status")
@@ -114,13 +136,17 @@ class OpsCounters:
                     "scope": "single_process_since_start",
                     "active_uploads": self.active_uploads,
                     "busy_rejections": self.busy_rejections,
+                    "queue": {"depth": self.queue_depth, "peak": self.queue_peak,
+                              "outcomes": dict(self.queue_outcomes),
+                              "rejections": dict(self.queue_rejections),
+                              "wait_total_seconds": self.queue_wait_sum},
                     "quality": dict(self.quality_counts),
                     "carbon": [{"status": k[0], "mode": k[1], "reason": k[2], "requests": v}
                                for k,v in sorted(self.carbon_counts.items())],
                     "requests": [{"route": k[0], "status": k[1], **dict(v)}
                                  for k,v in sorted(self.counts.items())]}
 
-    def prometheus(self, carbon_status, max_active):
+    def prometheus(self, carbon_status, max_active, max_waiting=0, queue_timeout=0):
         # One consistent snapshot; fixed labels only, no user values or hashes.
         with self.lock:
             lines = []
@@ -139,6 +165,27 @@ class OpsCounters:
             sample("soilvision_upload_slots", max_active)
             family("soilvision_upload_busy_total", "counter", "Uploads rejected by application admission limit.")
             sample("soilvision_upload_busy_total", self.busy_rejections)
+            for name,value,desc in (
+                ("soilvision_queue_depth",self.queue_depth,"Current waiting uploads."),
+                ("soilvision_queue_peak",self.queue_peak,"Maximum observed waiting uploads since start."),
+                ("soilvision_queue_capacity",max_waiting,"Maximum waiting uploads."),
+                ("soilvision_queue_timeout_seconds",queue_timeout,"Maximum admission wait in seconds."),
+            ):
+                family(name,"gauge",desc)
+                sample(name,value)
+            family("soilvision_queue_outcomes_total","counter","Completed queue waits by outcome.")
+            for outcome,count in self.queue_outcomes.items():
+                sample("soilvision_queue_outcomes_total",count,'{outcome="'+outcome+'"}')
+            family("soilvision_queue_rejections_total","counter","Application admission rejections by reason.")
+            for reason,count in self.queue_rejections.items():
+                sample("soilvision_queue_rejections_total",count,'{reason="'+reason+'"}')
+            family("soilvision_queue_wait_seconds","histogram","Completed queue waits including timeout and cancellation.")
+            for bound,count in zip(LATENCY_BUCKETS,self.queue_wait_buckets):
+                sample("soilvision_queue_wait_seconds_bucket",count,'{le="'+str(bound)+'"}')
+            total=sum(self.queue_outcomes.values())
+            sample("soilvision_queue_wait_seconds_bucket",total,'{le="+Inf"}')
+            sample("soilvision_queue_wait_seconds_count",total)
+            sample("soilvision_queue_wait_seconds_sum",self.queue_wait_sum)
             family("soilvision_http_requests_total", "counter", "Completed application HTTP requests excluding metrics scrapes.")
             for (route,status), row in sorted(self.counts.items()):
                 sample("soilvision_http_requests_total", row["requests"], '{route="'+route+'",status="'+status+'"}')
