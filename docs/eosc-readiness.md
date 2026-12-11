@@ -17,7 +17,7 @@ This is an engineering checklist, not a certified policy compliance assessment. 
 | Container portability | Corrected locked candidate built and locally validated (PR #24) | Operator-reviewed promotion/rollback via PR #25; OS/base scan remains open |
 | Security and capacity | Operator report: 19 checks passed, 2 external gates not run; 0 Python advisory findings; 2.02 s recovery | Sustained representative workload, bounded queue assessment, worker isolation/deadlines, OS/base/Nginx scans and external access checks |
 | Authentication/authorization | Basic auth pilot only | Deferred until registration and actual Node requirements |
-| Monitoring and support | Local aggregate metrics | Agreed monitoring and helpdesk interfaces, incident handling, service ownership |
+| Monitoring and support | PR #26 private Prometheus exposition and operator-side textfile collector proposed | Validate collection, integrate existing private monitoring, review alerts and support ownership |
 | Service metadata and policies | Incomplete | Future service description, legal owner, privacy, terms, support, sustainability, operational commitments |
 | Data and third-party rights | Pending formal review | Reference rights, model/training-derived data permission and upload handling; do not assume software licence covers data |
 | Formal onboarding | Pending | Confirm Contributor eligibility, Node route, submission, technical assessment and production acceptance |
