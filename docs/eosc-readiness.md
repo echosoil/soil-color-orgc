@@ -14,11 +14,11 @@ This is an engineering checklist, not a certified policy compliance assessment. 
 | Scientific functionality | Exploratory report and frozen artifacts completed | Preserve exact release, limitations; independent external validation separate |
 | API and documentation | SOC adapter merged in PR #20; operator reported working staging inference | Retain automated SOC-enabled acceptance evidence |
 | Web interface | PR #21 merged; GitHub CI passed; operator staging browser checks returned TargetClosedError | Local Chromium diagnostic and repeat SOC-enabled browser checks; manual accessibility review |
-| Container portability | PR #22 locked candidate builder and restricted pilot promotion procedure | Generate locked candidate, scan, validate and record approved image/base/model identities; rollback exercise |
-| Security and capacity | Earlier bounded pilot only | PR #23 approved load/security/recovery tests, worker isolation and deadlines, external TLS/access checks |
-| Authentication/authorization | Basic auth pilot only | PR #24 configurable federation integration, agreed Node attributes and access policy |
+| Container portability | Corrected locked candidate built and locally validated (PR #24) | Operator-reviewed promotion/rollback via PR #25; OS/base scan remains open |
+| Security and capacity | Operator report: 19 checks passed, 2 external gates not run; 0 Python advisory findings; 2.02 s recovery | Sustained representative workload, bounded queue assessment, worker isolation/deadlines, OS/base/Nginx scans and external access checks |
+| Authentication/authorization | Basic auth pilot only | Deferred until registration and actual Node requirements |
 | Monitoring and support | Local aggregate metrics | Agreed monitoring and helpdesk interfaces, incident handling, service ownership |
-| Service metadata and policies | Incomplete | PR #25 service description, legal owner, privacy, terms, support, sustainability, operational commitments |
+| Service metadata and policies | Incomplete | Future service description, legal owner, privacy, terms, support, sustainability, operational commitments |
 | Data and third-party rights | Pending formal review | Reference rights, model/training-derived data permission and upload handling; do not assume software licence covers data |
 | Formal onboarding | Pending | Confirm Contributor eligibility, Node route, submission, technical assessment and production acceptance |
 | KPI evidence | Not countable yet | Confirm thematic Node counting with consortium and retain formal acceptance evidence |
