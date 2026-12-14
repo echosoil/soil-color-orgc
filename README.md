@@ -1,512 +1,79 @@
-# Soil Color orgC Estimation
+# SoilVision — soil colour and experimental organic carbon analysis
 
-This repository contains a prototype workflow for estimating soil organic carbon (`orgC`) from soil sample photographs using image-derived colour features, Munsell colour matching, and optional grey-scale colour correction.
+[![Release](https://img.shields.io/github/v/release/echosoil/soil-color-orgc)](https://github.com/echosoil/soil-color-orgc/releases/latest)
+[![Licence](https://img.shields.io/github/license/echosoil/soil-color-orgc)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Offline CI](https://github.com/echosoil/soil-color-orgc/actions/workflows/analysis-tests.yml/badge.svg?branch=main)](https://github.com/echosoil/soil-color-orgc/actions/workflows/analysis-tests.yml)
+[![Horizon Europe](https://img.shields.io/badge/Horizon%20Europe-101112869-003399)](https://cordis.europa.eu/project/id/101112869)
 
-The pipeline is currently exploratory. It is intended for testing whether image-based soil colour information can provide a useful proxy for laboratory-measured organic carbon. The raw image-derived estimate should not be treated as a validated laboratory substitute without calibration.
+**[ECHO project](https://echosoil.eu)** · [Documentation](docs/README.md) · [API guide](docs/API.md) · [Scientific scope](docs/SCIENTIFIC_SCOPE.md) · [Repository review](REPO_OVERVIEW.md) · [Releases](https://github.com/echosoil/soil-color-orgc/releases)
 
-## Current workflow
+SoilVision is an independent research service and offline analysis toolkit developed for ECHO soil citizen science. It characterizes soil colour from photographs, provides CIE Lab and nearest Munsell matches, and optionally estimates soil organic carbon (SOC) and derived soil organic matter (SOM) using operator-provisioned experimental models.
 
-The pipeline performs the following steps:
+**Research use only.** Colour is not a chemical assay. SOC/SOM estimates are not validated substitutes for laboratory measurements or suitable as the sole basis for regulatory, agronomic or carbon-credit decisions. The software is open source; access to any hosted pilot, reference data and frozen models is governed separately.
 
-1. Reads soil sample images.
-2. Extracts a sample code from the filename, for example `ABCD.jfif` -> `ABCD`.
-3. Optionally corrects image colour using a grey-scale reference card.
-4. Extracts a representative soil colour from a central region of interest.
-5. Converts the colour to CIE Lab.
-6. Finds the closest Munsell colour using DeltaE2000.
-7. Produces a heuristic `SOC_est%` value.
-8. Merges image-derived results with laboratory `orgC` data.
-9. Produces matching reports, calibration statistics, and visual comparison cards.
+## What is included
 
-## Repository structure
+- Browser interface with image preview, interactive or numeric soil and grey-reference ROI selection, colour diagnostics, approximate swatches, JSON/CSV result downloads.
+- FastAPI v1 API for JPEG, PNG and WebP image analysis and previews, model metadata and health.
+- Optional frozen image-only and texture-enhanced SOC inference, uncertainty intervals and applicability warnings. Colour-only works without private model files. The legacy heuristic is not used as API fallback.
+- Offline feature extraction, data matching, grouped model comparison, descriptor audits, uncertainty analysis and scientific reporting.
+- Docker local preview, authenticated restricted pilot and isolated HTTPS staging; locked image candidate builder, deployment profiles, private metrics and bounded admission.
+- Original batch research workflow, retained in [legacy CLI guide](docs/legacy-cli.md).
 
-```text
-soil-color-orgc/
-├── data/
-│   ├── lab/
-│   │   └── test_stat_orgC.xlsx
-│   ├── munsell/
-│   │   └── rit_munsell.csv
-│   └── samples/
-│       ├── ABCD.jfif
-│       └── with_gray/
-│           └── ABCD.jfif
-├── debug_gray/
-├── debug_masks/
-├── outputs/
-├── scripts/
-│   ├── run_all.py
-│   ├── make_color_swatches.py
-│   ├── train_calibration_models.py
-│   ├── diagnose_color_profile.py
-│   └── create_repo_overview.py
-└── src/
-    └── soil_color_orgc/
-        ├── image_io.py
-        ├── image_processing.py
-        ├── gray_calibration.py
-        ├── munsell.py
-        ├── soc_estimation.py
-        ├── code_extraction_light.py
-        ├── lab_merge.py
-        └── pipeline.py
-```
+## Quick start — local colour-only preview
 
-## Installation
+Python 3.12 is the tested service runtime. Docker Compose or a separate Python environment is sufficient. No ECHOREPO account or database is required locally. Supply a reference CSV that you are authorized to use. The Apache software licence does not establish Munsell data rights. See [third-party data](docs/THIRD_PARTY_DATA.md).
 
-Create and activate a Python virtual environment:
+~~~bash
+git clone https://github.com/echosoil/soil-color-orgc.git
+cd soil-color-orgc
+# Synthetic reference for functional smoke testing only, not a colour standard:
+REF="$(mktemp)"
+printf 'h,V,C,X_D65,Y_D65,Z_D65\n10YR,3,4,0.15,0.14,0.07\n' > "$REF"
+chmod 644 "$REF"
+export SOIL_COLOUR_REFERENCE="$REF"
+docker compose -p soilvision-preview -f docker-compose.service.yml up -d --build
+~~~
 
-```bash
-python3 -m venv venv
-source venv/bin/activate
-```
+Open http://127.0.0.1:8086/ and check http://127.0.0.1:8086/health. Use an authorized real reference for meaningful colour matching. The file must be readable by container UID 10001. This preview is unauthenticated and must stay on loopback; use SSH forwarding on a remote host. If port 8086 is occupied, set SOIL_COLOUR_PORT to a free local port, not the existing pilot port.
 
-Install dependencies:
+~~~bash
+docker compose -p soilvision-preview -f docker-compose.service.yml down
+rm -- "$REF"
+~~~
 
-```bash
-python3 -m pip install --upgrade pip
-python3 -m pip install -r requirements.txt
-```
+Alternatively, in a clean Python 3.12 environment:
 
-Typical requirements include:
+~~~bash
+python3.12 -m venv .venv-service
+source .venv-service/bin/activate
+python -m pip install -r requirements-api.txt
+export SOIL_COLOUR_REFERENCE=/absolute/path/to/approved-reference.csv
+PYTHONPATH=src python -m uvicorn soil_color_orgc.service_api:app --host 127.0.0.1 --port 8086 --workers 1 --no-access-log
+~~~
 
-```text
-opencv-python
-pandas
-numpy
-scikit-learn
-colour-science
-openpyxl
-Pillow
-matplotlib
-scipy
-```
+Use the browser or the [API guide](docs/API.md); OpenAPI is available at /docs and /openapi.json subject to deployment policy. Do not mix the legacy GUI OpenCV environment with headless service dependencies.
 
-## Input data
+## Optional experimental carbon model
 
-### Images
+Disabled by default in service configuration. The public source archive does not supply the approved frozen artifacts. Operators must provision exact trusted basic/enhanced JSON files and matching reference, pin their hashes and model release ID, and approve usage rights. See [packaging](docs/service-phase4d-packaging.md), [API integration](docs/service-phase4d-api.md) and [scientific scope](docs/SCIENTIFIC_SCOPE.md). Never commit or distribute private training-derived vectors, photographs or lab results.
 
-Sample images are expected in:
+## Tests and deployment
 
-```text
-data/samples/
-```
+~~~bash
+python3.12 -m venv .venv-validation
+source .venv-validation/bin/activate
+python -m pip install -r requirements-validation.txt pytest httpx
+PYTHONPATH=src python -m pytest -q tests
+~~~
 
-For filename-only matching, images should be named with the four-letter sample code:
+[CI](.github/workflows/analysis-tests.yml) runs offline tests, an isolated container smoke and local authenticated HTTPS browser staging with synthetic inputs. These tests demonstrate software behaviour, not scientific accuracy or external service acceptance.
 
-```text
-ABCD.jfif
-BMXU.jfif
-KRLF.jpg
-```
+For a real restricted pilot, see [operations](docs/OPERATIONS.md), [locked candidate builds](docs/service-phase5c-release.md) and [release instructions](docs/RELEASING.md). Do not expose a preview port publicly or benchmark a live pilot. Source releases, model releases, deployment approval and EOSC onboarding are independent.
 
-The filename code is matched to laboratory IDs such as:
+## Citation, licence and funding
 
-```text
-ABCD-1234
-BMXU-2646
-KRLF-5417
-```
+See [CITATION.cff](CITATION.cff). Cite the exact software release or its version-specific Zenodo DOI when assigned; identify the model release and reference digest separately for reproducibility. No DOI is assumed until Zenodo confirms it.
 
-The matching key is the four-letter prefix.
-
-### Images with grey scale
-
-Images containing the grey-scale reference card can be placed in:
-
-```text
-data/samples/with_gray/
-```
-
-The grey-scale card is expected to be near the lower part of the image. The current card is interpreted as an 11-patch blackness scale:
-
-```text
-10 9 8 7 6 5 4 3 2 1 0
-```
-
-where:
-
-```text
-10 = 100% black
-0  = 0% black / white
-```
-
-The grey-scale correction is used to improve colour balance before extracting the soil colour.
-
-### Laboratory file
-
-The laboratory Excel file is expected at:
-
-```text
-data/lab/test_stat_orgC.xlsx
-```
-
-It should contain at least:
-
-```text
-ID
-orgC_lab
-```
-
-Example:
-
-```text
-ID          orgC_lab
-BMXU-2646   2.31
-KRLF-5417   1.26
-```
-
-## Running the pipeline
-
-### Mode 1: standard mode, without grey-scale correction
-
-Use this mode for images that do not contain a grey-scale reference card, or when you want to compare uncorrected results.
-
-```bash
-python3 scripts/run_all.py \
-  --samples data/samples \
-  --results outputs/results_no_gray.csv \
-  --enriched outputs/test_stat_orgC_enriched_no_gray.xlsx \
-  --no-gray-calibration
-```
-
-This produces:
-
-```text
-outputs/results_no_gray.csv
-outputs/test_stat_orgC_enriched_no_gray.xlsx
-```
-
-### Mode 2: grey-scale correction mode
-
-Use this mode for images that include the grey-scale reference card.
-
-```bash
-python3 scripts/run_all.py \
-  --samples data/samples/with_gray \
-  --results outputs/results_with_gray.csv \
-  --enriched outputs/test_stat_orgC_enriched_with_gray.xlsx
-```
-
-This produces:
-
-```text
-outputs/results_with_gray.csv
-outputs/test_stat_orgC_enriched_with_gray.xlsx
-debug_gray/
-debug_masks/
-```
-
-The grey-scale correction is attempted image by image. If grey-scale detection or correction fails for one image, the pipeline should continue using the uncorrected image and print a warning.
-
-### Mode 3: compare grey and non-grey processing
-
-Run both modes:
-
-```bash
-python3 scripts/run_all.py \
-  --samples data/samples/with_gray \
-  --results outputs/results_with_gray.csv \
-  --enriched outputs/test_stat_orgC_enriched_with_gray.xlsx
-```
-
-```bash
-python3 scripts/run_all.py \
-  --samples data/samples/with_gray \
-  --results outputs/results_with_gray_nocalib.csv \
-  --enriched outputs/test_stat_orgC_enriched_with_gray_nocalib.xlsx \
-  --no-gray-calibration
-```
-
-Then compare:
-
-```text
-outputs/results_with_gray.csv
-outputs/results_with_gray_nocalib.csv
-```
-
-Useful columns to compare include:
-
-```text
-L
-a
-b
-best_munsell
-deltaE2000
-SOC_est%
-```
-
-## Output files
-
-### `outputs/results*.csv`
-
-The main image-processing result table.
-
-Important columns:
-
-```text
-image
-sample_code_base
-sample_code_source
-L
-a
-b
-best_munsell
-deltaE2000
-SOC_est%
-SOC_method
-processing_status
-processing_error
-```
-
-Interpretation:
-
-* `L`, `a`, `b`: representative soil colour in CIE Lab.
-* `best_munsell`: closest Munsell colour.
-* `deltaE2000`: colour distance to the closest Munsell chip.
-* `SOC_est%`: heuristic colour-derived estimate.
-* `processing_status`: `ok` or `error`.
-
-### `outputs/test_stat_orgC_enriched*.xlsx`
-
-Laboratory table enriched with image-derived colour estimates.
-
-It contains several sheets:
-
-```text
-enriched
-summary
-lab_without_image
-image_without_lab
-duplicate_lab_codes
-duplicate_image_codes
-```
-
-Use these sheets to detect matching problems:
-
-* `lab_without_image`: lab entries without a corresponding image.
-* `image_without_lab`: images without a corresponding lab entry.
-* `duplicate_lab_codes`: repeated sample codes in the lab file.
-* `duplicate_image_codes`: repeated image sample codes.
-
-## Debug outputs
-
-### `debug_masks/`
-
-Contains soil-colour ROI diagnostics:
-
-```text
-*_roi_rect.jpg
-*_roi.jpg
-*_roi_mask.png
-*_roi_used.jpg
-```
-
-Important files:
-
-* `*_roi_rect.jpg`: original image with the selected soil ROI marked.
-* `*_roi.jpg`: cropped soil ROI used for colour extraction.
-* `*_roi_mask.png`: binary mask used inside the ROI.
-* `*_roi_used.jpg`: rejected pixels shown in red.
-
-If a sample gets an unrealistic colour estimate, inspect these files first.
-
-### `debug_gray/`
-
-Contains grey-scale correction diagnostics:
-
-```text
-*_gray_roi_rect.jpg
-*_gray_roi.jpg
-*_gray_before_after.jpg
-*_gray_report.csv
-```
-
-Important files:
-
-* `*_gray_roi_rect.jpg`: detected grey-scale region marked on the image.
-* `*_gray_roi.jpg`: cropped grey-scale reference.
-* `*_gray_before_after.jpg`: visual comparison before and after correction.
-* `*_gray_report.csv`: measured patch values before and after correction.
-
-Useful columns in `*_gray_report.csv`:
-
-```text
-patch_index
-scale_label
-measured_R
-measured_G
-measured_B
-target_gray
-after_R
-after_G
-after_B
-imbalance_before
-imbalance_after
-```
-
-The grey-scale correction is working better if `imbalance_after` is generally smaller than `imbalance_before`.
-
-## Making colour swatches / comparison cards
-
-After running the pipeline, create visual colour cards:
-
-```bash
-python3 scripts/make_color_swatches.py \
-  --results outputs/results_with_gray.csv \
-  --output-dir outputs/color_cards_with_gray
-```
-
-For non-grey runs:
-
-```bash
-python3 scripts/make_color_swatches.py \
-  --results outputs/results_no_gray.csv \
-  --output-dir outputs/color_cards_no_gray
-```
-
-Each card contains:
-
-```text
-ROI used
-Estimated colour
-Closest Munsell colour
-Lab values
-Munsell match
-DeltaE2000
-SOC_est%
-```
-
-These cards are for visual quality control.
-
-Use them to check:
-
-* whether the selected ROI is actually soil,
-* whether the estimated colour visually resembles the ROI,
-* whether the closest Munsell colour is plausible,
-* whether a very bright/dark estimate is caused by bad masking or cropping.
-
-The colour cards are not absolute colour standards. Their appearance also depends on the monitor and image viewer. They are mainly useful for debugging and comparison.
-
-## Pulling comparison statistics
-
-If you have an enriched file containing laboratory `orgC_lab` and algorithm estimates, run the comparison/statistics script.
-
-Typical direct comparison:
-
-```bash
-python3 scripts/compare_orgC_lab_vs_CS.py \
-  --input outputs/test_stat_orgC_enriched_with_gray.xlsx \
-  --lab-col orgC_lab \
-  --estimate-col "SOC_est%" \
-  --output-prefix outputs/orgC_with_gray
-```
-
-Expected outputs:
-
-```text
-outputs/orgC_with_gray_statistics.csv
-outputs/orgC_with_gray_predictions.csv
-outputs/orgC_with_gray_bland_altman.png
-outputs/orgC_with_gray_scatter.png
-```
-
-Important statistics:
-
-* `pearson_r`: linear association.
-* `spearman_r`: rank/monotonic association.
-* `CCC_agreement`: agreement, not only correlation.
-* `bias_mean_CS_minus_lab`: average over- or under-estimation.
-* `MAE`: average absolute error.
-* `RMSE`: error with stronger penalty for large mistakes.
-* `R2_direct_prediction`: how well the raw algorithm predicts lab values directly.
-* `calibration_slope_lab_from_CS`: slope for lab-from-estimate calibration.
-* `R2_calibration_regression`: how much lab variation is explained after linear calibration.
-
-A high correlation but poor agreement means the algorithm may be useful after calibration, but should not be used directly as a lab substitute.
-
-## Training calibration models
-
-To train simple calibration models:
-
-```bash
-python3 scripts/train_calibration_models.py \
-  --input outputs/test_stat_orgC_enriched_with_gray.xlsx \
-  --target orgC_lab \
-  --test-size 19 \
-  --seed 42
-```
-
-This creates:
-
-```text
-outputs/calibration/calibration_results.xlsx
-outputs/calibration/calibration_summary.csv
-outputs/calibration/calibration_coefficients.csv
-outputs/calibration/calibration_predictions.csv
-outputs/calibration/train_test_split.csv
-```
-
-Current simple models include:
-
-```text
-Model 1: lab_orgC ~ SOC_est%
-Model 2: lab_orgC ~ L
-Model 3: lab_orgC ~ L + a + b
-Model 4: lab_orgC ~ Munsell value + Munsell chroma
-```
-
-For small datasets, interpret train/test results cautiously. With very small grey-scale subsets, leave-one-out or repeated cross-validation is usually more informative than one fixed split.
-
-## Generating repository overview
-
-To generate a repository overview file:
-
-```bash
-python3 scripts/create_repo_overview.py
-```
-
-This creates:
-
-```text
-REPO_OVERVIEW.md
-```
-
-The overview includes:
-
-* project tree,
-* Python modules,
-* top-level functions/classes,
-* short module docstrings where available,
-* command examples,
-* ignored/generated folders.
-
-This is useful for project documentation, handover, proposal reporting, and repository review.
-
-## Scientific interpretation
-
-The current method should be considered exploratory.
-
-The image-derived signal can be useful, especially when grey-scale correction improves the correlation with laboratory `orgC`. However, direct agreement may still be poor. In practice, the algorithm should be treated as:
-
-```text
-colour-derived proxy + calibration model
-```
-
-not as a standalone laboratory measurement.
-
-Important limitations:
-
-* lighting variation,
-* soil moisture,
-* shadows,
-* grain size and surface texture,
-* camera processing,
-* imperfect grey-scale detection,
-* small calibration datasets.
-
-Recommended next step:
-
-```text
-Increase the number of lab-matched samples, keep grey-scale correction, and evaluate calibrated models using cross-validation.
-```
+Software is licensed under [Apache-2.0](LICENSE), subject to separate rights for third-party data. Developed within ECHO (Engaging Citizens in soil science: the road to Healthier sOils), funded by the European Union under Horizon Europe grant agreement [101112869](https://cordis.europa.eu/project/id/101112869). [EOSC readiness](docs/eosc-readiness.md) documents preparation and open gates, not formal integration.

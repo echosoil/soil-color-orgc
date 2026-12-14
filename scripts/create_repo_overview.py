@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 
 """
-Create REPO_OVERVIEW.md from the current repository structure.
+Create REPO_INVENTORY.md from the current repository structure.
 
 The generated file is intended for quick technical review, handover,
 and documentation of the project layout.
@@ -16,7 +16,7 @@ from datetime import datetime
 
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "REPO_OVERVIEW.md"
+OUTPUT = ROOT / "REPO_INVENTORY.md"
 
 
 IGNORE_DIRS = {

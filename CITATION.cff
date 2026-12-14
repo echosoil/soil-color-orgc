@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use SoilVision, cite the software version used and record the experimental model release separately."
+type: software
+title: "SoilVision: soil colour characterization and experimental organic carbon analysis"
+authors:
+  - name: "Quanta Systems, S.L."
+abstract: "Open-source research software for ECHO soil citizen science, including image-based colour characterization, optional experimental SOC/SOM inference, offline validation and restricted service deployment tooling."
+repository-code: "https://github.com/echosoil/soil-color-orgc"
+url: "https://echosoil.eu"
+license: Apache-2.0
+version: "0.5.0"
+identifiers:
+  - type: other
+    value: "Horizon Europe grant 101112869"
+    description: "ECHO project grant agreement"
