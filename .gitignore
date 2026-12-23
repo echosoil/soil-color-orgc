@@ -23,8 +23,7 @@ debug_gray/*
 *.xls
 *.csv
 
-# Allow Munsell reference CSV if license permits
-!data/munsell/rit_munsell.csv
+# Supply an authorised reference outside the checkout.
 
 # OS / editor files
 .DS_Store
