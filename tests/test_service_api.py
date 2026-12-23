@@ -139,3 +139,20 @@ def test_no_reference_fails_startup(monkeypatch):
     with pytest.raises(RuntimeError, match="SOIL_COLOUR_REFERENCE"):
         with TestClient(service_api.create_app()):
             pass
+
+
+def test_echorepo_colour_only(client):
+    data = dict(content=image_bytes(), headers={"Content-Type": "image/png"})
+    url = "/api/v1/analyze?echorepo=true"
+    ordinary = client.post("/api/v1/analyze", **data).json()
+    response = client.post(url, **data)
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    view = response.json()
+    assert view["schema"] == "echorepo-colour-v1"
+    assert view["reference_sha256"] == client.get("/health").json()["reference_sha256"]
+    assert "carbon" not in view and "image_decoding" not in view
+    for field in ("lab", "munsell", "status", "delta_e_2000", "warnings"):
+        assert view[field] == ordinary[field]
+    for option in ("carbon=true", "texture=sandy"):
+        assert client.post(url + "&" + option, **data).status_code == 422
