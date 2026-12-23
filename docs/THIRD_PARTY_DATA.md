@@ -2,7 +2,7 @@
 
 The repository LICENSE is Apache-2.0 for software. It does not establish rights to redistribute third-party colour references, participant images, laboratory datasets, training-derived artifacts or generated reports.
 
-At the reviewed source baseline, data/munsell/rit_munsell.csv is tracked. Existing phase documentation explicitly requires verification of RIT reference provenance and redistribution/service-use rights. GitHub and Zenodo automatically archive tracked source files, including this CSV, regardless of .dockerignore. Its presence in an older public release is not proof of permission.
+The former tracked data/munsell/rit_munsell.csv is excluded from new checkouts. Supply an authorised reference outside Git. See [migration](pilot-promotion.md). Existing phase documentation explicitly requires verification of RIT reference provenance and redistribution/service-use rights. GitHub and Zenodo automatically archive tracked source files, including this CSV, regardless of .dockerignore. Its presence in an older public release is not proof of permission.
 
 **Before tagging/publishing:** record the authoritative source, applicable licence/terms, attribution, and permission to redistribute that exact file and use it in the service. If redistribution is not authorized or cannot be confirmed, do not release a tree containing it; prepare a separate reviewed change to remove the tracked CSV, ignore it, update affected example paths and require a user-supplied authorized reference. Assess prior public copies separately with the owner. Never rewrite a published tag to conceal the issue.
 

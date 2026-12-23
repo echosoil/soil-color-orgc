@@ -1,0 +1,22 @@
+groups:
+  - name: soilvision-pilot
+    rules:
+      - alert: SoilVisionPilotUnavailable
+        expr: |
+          absent(soilvision_collector_timestamp_seconds{soilvision_instance="pilot"})
+          or time() - soilvision_collector_timestamp_seconds{soilvision_instance="pilot"} > 180
+          or absent(soilvision_container_healthy{soilvision_instance="pilot"} == 1)
+          or soilvision_collector_up{soilvision_instance="pilot"} == 0
+          or soilvision_collector_resource_up{soilvision_instance="pilot"} == 0
+        for: 2m
+        labels: {severity: critical}
+      - alert: SoilVisionPilotQueuePressure
+        expr: |
+          soilvision_queue_depth{soilvision_instance="pilot"} >= 6
+          or increase(soilvision_queue_rejections_total{soilvision_instance="pilot"}[5m]) > 0
+        for: 1m
+        labels: {severity: warning}
+      - alert: SoilVisionPilotModelUnavailable
+        expr: absent(soilvision_model_state{soilvision_instance="pilot",state="experimental"} == 1)
+        for: 5m
+        labels: {severity: warning}

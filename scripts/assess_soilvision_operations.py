@@ -70,7 +70,7 @@ def main():
     os.umask(0o077)
     out=args.out.resolve();out.mkdir(parents=True,exist_ok=False,mode=0o700)
     report={"scope":"localhost staging only; synthetic requests; no production load",
-            "revision":command("git","rev-parse","HEAD").strip(),"checks":[],"rounds":[],
+            "revision":command("git","rev-parse","HEAD").strip(),"image_scale":args.image_scale,"checks":[],"rounds":[],
             "limitations":["Direct backend benchmark bypasses Nginx and authentication edge limits.",
                            "Concurrency is offered requests, not independent researchers or sustained users.",
                            "Rejected 503 requests are counted separately from successful throughput.",

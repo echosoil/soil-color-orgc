@@ -23,6 +23,8 @@ SoilVision is an independent research service and offline analysis toolkit devel
 
 ## Quick start — local colour-only preview
 
+**Upgrading an existing pilot?** Read the [reference migration and pilot promotion instructions](docs/pilot-promotion.md) before updating.
+
 Python 3.12 is the tested service runtime. Docker Compose or a separate Python environment is sufficient. No ECHOREPO account or database is required locally. Supply a reference CSV that you are authorized to use. The Apache software licence does not establish Munsell data rights. See [third-party data](docs/THIRD_PARTY_DATA.md).
 
 ~~~bash
