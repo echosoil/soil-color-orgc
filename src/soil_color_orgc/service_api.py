@@ -13,6 +13,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 
 from .service_preview import preview_payload, colour_swatches, gray_preview_payload
 
+from .echorepo_view import colour_view
 from .analysis import Reference, analyze_image
 from .service_ops import PilotSettings, OperationsMiddleware, OpsCounters
 from .service_carbon import CarbonService
@@ -70,7 +71,7 @@ async def read_bounded_body(request):
 
 
 def analyze_payload(body, media, reference, roi, gray, gray_roi=None, carbon_service=None,
-                    texture=None, ops=None):
+                    texture=None, ops=None, echorepo=False):
     image, decoding = decode_image(body, media)
     # Carbon uses the raw extraction even when corrected colour is requested.
     raw = None
@@ -87,6 +88,8 @@ def analyze_payload(body, media, reference, roi, gray, gray_roi=None, carbon_ser
         result["carbon"] = carbon
         if ops is not None:
             ops.record_carbon(carbon)
+    if echorepo:
+        return colour_view(result, reference.sha256)
     return result
 
 
@@ -191,6 +194,7 @@ def create_app(reference_path=None, pilot_settings=None):
     )
     async def analyze(
         request: Request,
+        echorepo: bool = Query(False, description="Compact ECHOREPO colour response, incompatible with carbon"),
         carbon: bool = Query(False, description="Opt in to experimental SOC/SOM prediction from raw Lab"),
         texture: str | None = Query(None, max_length=64, description="Optional soil texture; unsupported categories fall back to image-only"),
         gray: bool = Query(False, description="Request eleven-patch grey correction"),
@@ -199,13 +203,15 @@ def create_app(reference_path=None, pilot_settings=None):
             "x0,y0,x1,y1 normalized coordinates after EXIF and portrait orientation"
         )),
     ):
+        if echorepo and (carbon or texture is not None):
+            raise HTTPException(422, "echorepo_colour_only")
         region = parse_roi(roi)
         manual = parse_roi(gray_roi)
         if manual is not None and not gray:
             raise HTTPException(422, "gray_roi_requires_gray_true")
         return await process_upload(
             request, analyze_payload, request.app.state.reference, region, gray, manual,
-            request.app.state.carbon if carbon else None, texture, request.app.state.ops
+            request.app.state.carbon if carbon else None, texture, request.app.state.ops, echorepo
         )
 
     @app.post(
